@@ -48,6 +48,7 @@ private:
 	unsigned int startupFrames_;
 	float rescanRatio_;
 	unsigned int rescanFrames_;
+	float sceneChange_;
 
 	controls::AfModeEnum mode_;
 	State state_;
@@ -56,10 +57,15 @@ private:
 	int32_t step_;
 	int32_t bestPosition_;
 	float bestSharpness_;
+	float minSharpness_;
 	uint32_t lastFrame_;
 	uint32_t settleUntil_;
 	float reference_;
 	unsigned int lowFrames_;
+	float focusedLevel_;
+	float lastLevel_;
+	bool sceneChanged_;
+	unsigned int stableFrames_;
 };
 
 } /* namespace ipa::soft::algorithms */
