@@ -20,6 +20,15 @@ namespace libcamera {
 
 LOG_DEFINE_CATEGORY(IPASoftAwb)
 
+/* Minimum share of near grey blocks in the frame to update the gains */
+static constexpr float kMinGreyFraction = 0.05f;
+/* Keep the gains when the share drops below this fraction of its average */
+static constexpr float kGreyDropRatio = 0.5f;
+/* Grey world updates over all the blocks at start, to converge */
+static constexpr unsigned int kStartupUpdates = 6;
+/* Updates (one every 4 frames) after which kept gains are estimated again */
+static constexpr unsigned int kMaxHeldUpdates = 50;
+
 namespace ipa::soft::algorithms {
 
 int Awb::configure(IPAContext &context,
@@ -27,6 +36,9 @@ int Awb::configure(IPAContext &context,
 {
 	auto &gains = context.activeState.awb.gains;
 	gains = { { 1.0, 1.0, 1.0 } };
+	context.activeState.awb.startupUpdates = 0;
+	context.activeState.awb.greyFraction = 0.0f;
+	context.activeState.awb.heldUpdates = 0;
 
 	return 0;
 }
@@ -71,8 +83,46 @@ void Awb::process(IPAContext &context,
 	 * would be off if they were computed from the whole brightness range
 	 * rather than from the sensor range.
 	 */
-	/* Saturated pixels are left out of the sums */
-	const uint64_t nPixels = stats->sumCount_;
+	/*
+	 * Once the first estimates are done, only use the blocks that are near
+	 * grey with the current gains. Keep the gains when there are too few of
+	 * them, or when their share of the frame suddenly drops: a large
+	 * coloured area (a hand filling the frame, a blue sky) then does not
+	 * shift the balance of the whole image, and does not slowly drag it
+	 * either through its parts that fall within the grey tolerance. The
+	 * grey world over all the blocks starts the convergence, and starts it
+	 * again when the gains have been kept for too long, as the illuminant
+	 * may have changed so much that nothing looks grey any more. Saturated
+	 * pixels are left out of all the sums.
+	 */
+	auto &awb = context.activeState.awb;
+	const float greyFraction = stats->sumCount_
+					   ? static_cast<float>(stats->greyCount_) / stats->sumCount_
+					   : 0.0f;
+	const bool startup = awb.startupUpdates < kStartupUpdates;
+	if (!startup &&
+	    (greyFraction < kMinGreyFraction || greyFraction < awb.greyFraction * kGreyDropRatio)) {
+		LOG(IPASoftAwb, Debug)
+			<< "Near grey blocks " << greyFraction << " of the frame, was "
+			<< awb.greyFraction << ": keeping the gains";
+		if (++awb.heldUpdates >= kMaxHeldUpdates) {
+			LOG(IPASoftAwb, Debug) << "Gains kept for too long, restarting";
+			awb.startupUpdates = 0;
+			awb.heldUpdates = 0;
+		}
+		return;
+	}
+	awb.heldUpdates = 0;
+	if (startup) {
+		awb.startupUpdates++;
+		awb.greyFraction = greyFraction;
+	} else {
+		awb.greyFraction += (greyFraction - awb.greyFraction) * 0.2f;
+	}
+
+	const bool useGrey = !startup;
+	const RGB<uint64_t> &sums = useGrey ? stats->greySum_ : stats->sum_;
+	const uint64_t nPixels = useGrey ? stats->greyCount_ : stats->sumCount_;
 	if (!nPixels)
 		return;
 	const uint64_t offset = blackLevel * nPixels;
@@ -81,7 +131,7 @@ void Awb::process(IPAContext &context,
 	 * Make sure the sums are at least minValid, while preventing unsigned
 	 * integer underflow.
 	 */
-	const RGB<uint64_t> sum = stats->sum_.max(offset + minValid) - offset;
+	const RGB<uint64_t> sum = sums.max(offset + minValid) - offset;
 
 	/*
 	 * Calculate red and blue gains for AWB.
@@ -99,7 +149,9 @@ void Awb::process(IPAContext &context,
 	metadata.set(controls::ColourTemperature, context.activeState.awb.temperatureK);
 
 	LOG(IPASoftAwb, Debug)
-		<< "gain R/B: " << gains << "; temperature: "
+		<< (useGrey ? "near grey" : "all") << " blocks (" << greyFraction
+		<< " grey), gain R/B: "
+		<< gains << "; temperature: "
 		<< context.activeState.awb.temperatureK;
 }
 

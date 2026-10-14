@@ -54,6 +54,7 @@ public:
 
 	int configure(const StreamConfiguration &inputCfg, unsigned int statsBufferCount = 1);
 	void setWindow(const Rectangle &window);
+	void setWhiteBalance(const RGB<float> &gains, float blackLevel);
 	void startFrame(uint32_t frame);
 	void finishFrame(uint32_t frame, uint32_t bufferId);
 	void processFrame(uint32_t frame, uint32_t bufferId, FrameBuffer *input);
@@ -116,6 +117,11 @@ private:
 
 	unsigned int xShift_;
 	unsigned int stride_;
+
+	/* White balance of the frame, to find the near grey blocks (Q8, 8 bits) */
+	int greyGainR_ = 256;
+	int greyGainB_ = 256;
+	int greyBlack_ = 0;
 
 	std::vector<SwIspStats> stats_;
 	SharedMemObject<SwIspStats> sharedStats_;
