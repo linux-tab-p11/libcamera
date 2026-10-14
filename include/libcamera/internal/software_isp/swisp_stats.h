@@ -36,6 +36,12 @@ struct SwIspStats {
 	 */
 	uint64_t sumCount_;
 	/**
+	 * \brief Sum of the absolute differences of the green values of
+	 * horizontally adjacent sampled blocks, a measure of the image
+	 * sharpness for autofocus. Saturated blocks are left out.
+	 */
+	uint64_t sharpness_;
+	/**
 	 * \brief Number of bins in the yHistogram
 	 */
 	static constexpr unsigned int kYHistogramSize = 64;
