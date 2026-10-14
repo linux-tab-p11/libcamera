@@ -10,6 +10,9 @@ import "include/libcamera/ipa/core.mojom";
 
 struct IPAConfigInfo {
 	libcamera.ControlInfoMap sensorControls;
+	libcamera.IPACameraSensorInfo sensorInfo;
+	uint32 transform;
+	libcamera.ControlInfoMap lensControls;
 };
 
 interface IPASoftIspInterface {
@@ -36,5 +39,6 @@ interface IPASoftIspInterface {
 interface IPASoftIspEventInterface {
 	setSensorControls(libcamera.ControlList sensorControls);
 	paramsComputed(uint32 frame);
+	setLensControls(libcamera.ControlList lensControls);
 	metadataReady(uint32 frame, libcamera.ControlList metadata);
 };

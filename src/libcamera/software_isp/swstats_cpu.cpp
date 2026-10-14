@@ -11,6 +11,8 @@
 
 #include "libcamera/internal/software_isp/swstats_cpu.h"
 
+#include <cstdlib>
+
 #include <libcamera/base/log.h>
 
 #include <libcamera/stream.h>
@@ -186,17 +188,24 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
 	uint64_t sumR = 0;                \
 	uint64_t sumG = 0;                \
 	uint64_t sumB = 0;                \
-	uint64_t nSamples = 0;
+	uint64_t nSamples = 0;            \
+	uint64_t sharpness = 0;           \
+	int gPrev = -1;
 
-#define SWSTATS_ACCUMULATE_LINE_STATS(div)      \
-	if (r < kSaturationThreshold * (div) && \
-	    g < kSaturationThreshold * (div) && \
-	    b < kSaturationThreshold * (div)) { \
-		sumR += r;                      \
-		sumG += g;                      \
-		sumB += b;                      \
-		nSamples++;                     \
-	}                                       \
+#define SWSTATS_ACCUMULATE_LINE_STATS(div)              \
+	if (r < kSaturationThreshold * (div) &&         \
+	    g < kSaturationThreshold * (div) &&         \
+	    b < kSaturationThreshold * (div)) {         \
+		sumR += r;                              \
+		sumG += g;                              \
+		sumB += b;                              \
+		nSamples++;                             \
+		if (gPrev >= 0)                         \
+			sharpness += std::abs(g - gPrev); \
+		gPrev = g;                              \
+	} else {                                        \
+		gPrev = -1;                             \
+	}                                               \
                                                 \
 	yVal = r * kRedYMul;                    \
 	yVal += g * kGreenYMul;                 \
@@ -207,7 +216,8 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
 	stats.sum_.r() += sumR;     \
 	stats.sum_.g() += sumG;     \
 	stats.sum_.b() += sumB;     \
-	stats.numPixels_ += nSamples;
+	stats.numPixels_ += nSamples;      \
+	stats.sharpness_ += sharpness;
 
 void SwStatsCpu::statsBGGR8Line0(const uint8_t *src[], SwIspStats &stats)
 {
@@ -407,6 +417,7 @@ void SwStatsCpu::startFrame(uint32_t frame)
 	for (auto &s : stats_) {
 		s.sum_ = RGB<uint64_t>({ 0, 0, 0 });
 		s.numPixels_ = 0;
+		s.sharpness_ = 0;
 		s.yHistogram.fill(0);
 	}
 }
@@ -425,10 +436,12 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
 	if (valid) {
 		sharedStats_->sum_ = RGB<uint64_t>({ 0, 0, 0 });
 		sharedStats_->numPixels_ = 0;
+		sharedStats_->sharpness_ = 0;
 		sharedStats_->yHistogram.fill(0);
 		for (const auto &s : stats_) {
 			sharedStats_->sum_ += s.sum_;
 			sharedStats_->numPixels_ += s.numPixels_;
+			sharedStats_->sharpness_ += s.sharpness_;
 			for (unsigned int j = 0; j < SwIspStats::kYHistogramSize; j++)
 				sharedStats_->yHistogram[j] += s.yHistogram[j];
 		}

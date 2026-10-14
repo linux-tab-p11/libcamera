@@ -79,6 +79,7 @@ private:
 
 	DebayerParams *params_;
 	SwIspStats *stats_;
+	ControlInfoMap lensInfoMap_;
 
 	/* Local parameter storage */
 	struct IPAContext context_;
@@ -207,6 +208,7 @@ int IPASoftIsp::init(const IPASettings &settings,
 int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaControls)
 {
 	context_.sensorControls = configInfo.sensorControls;
+	lensInfoMap_ = configInfo.lensControls;
 
 	const ControlInfo &exposureInfo = context_.sensorControls.find(V4L2_CID_EXPOSURE)->second;
 	const ControlInfo &gainInfo = context_.sensorControls.find(V4L2_CID_ANALOGUE_GAIN)->second;
@@ -215,6 +217,13 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
 	context_.configuration = {};
 	context_.activeState = {};
 	context_.frameContexts.clear();
+
+	auto lensFocus = lensInfoMap_.find(V4L2_CID_FOCUS_ABSOLUTE);
+	if (lensFocus != lensInfoMap_.end()) {
+		context_.configuration.lens.available = true;
+		context_.configuration.lens.minPosition = lensFocus->second.min().get<int32_t>();
+		context_.configuration.lens.maxPosition = lensFocus->second.max().get<int32_t>();
+	}
 
 	context_.configuration.agc.lineDuration =
 		context_.sensorInfo.minLineLength * 1.0s / context_.sensorInfo.pixelRate;
@@ -310,6 +319,13 @@ void IPASoftIsp::processStats(const uint32_t frame,
 	agc::prepareControls(ctrls, context_.camHelper.get(),
 			     frameContext.agc.exposure, frameContext.agc.gain);
 	setSensorControls.emit(ctrls);
+
+	if (context_.activeState.af.lensUpdated) {
+		ControlList lensCtrls(lensInfoMap_);
+		lensCtrls.set(V4L2_CID_FOCUS_ABSOLUTE, context_.activeState.af.lensPosition);
+		setLensControls.emit(lensCtrls);
+		context_.activeState.af.lensUpdated = false;
+	}
 }
 
 std::string IPASoftIsp::logPrefix() const

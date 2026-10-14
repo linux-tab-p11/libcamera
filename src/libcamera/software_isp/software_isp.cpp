@@ -74,6 +74,11 @@ LOG_DEFINE_CATEGORY(SoftwareIsp)
  */
 
 /**
+ * \var SoftwareIsp::setLensControls
+ * \brief Signal emitted when the IPA requests a change of the lens controls
+ */
+
+/**
  * \brief Constructs SoftwareIsp object
  * \param[in] pipe The pipeline handler in use
  * \param[in] sensor Pointer to the CameraSensor instance owned by the pipeline handler
@@ -182,6 +187,7 @@ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
 					    metadataReady.emit(frame, metadata);
 				    });
 	ipa_->setSensorControls.connect(this, &SoftwareIsp::setSensorCtrls);
+	ipa_->setLensControls.connect(this, &SoftwareIsp::setLensCtrls);
 
 	debayer_->moveToThread(&ispWorkerThread_);
 }
@@ -451,6 +457,11 @@ void SoftwareIsp::saveIspParams([[maybe_unused]] uint32_t frame)
 void SoftwareIsp::setSensorCtrls(const ControlList &sensorControls)
 {
 	setSensorControls.emit(sensorControls);
+}
+
+void SoftwareIsp::setLensCtrls(const ControlList &lensControls)
+{
+	setLensControls.emit(lensControls);
 }
 
 void SoftwareIsp::statsReady(uint32_t frame, uint32_t bufferId)
