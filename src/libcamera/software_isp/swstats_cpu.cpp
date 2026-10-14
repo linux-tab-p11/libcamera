@@ -11,6 +11,7 @@
 
 #include "libcamera/internal/software_isp/swstats_cpu.h"
 
+#include <cmath>
 #include <cstdlib>
 
 #include <libcamera/base/log.h>
@@ -177,6 +178,14 @@ SwStatsCpu::SwStatsCpu(const CameraManager &cm)
  */
 static constexpr unsigned int kSaturationThreshold = 0.95 * 256;
 
+/*
+ * Blocks whose red and blue values, black level subtracted and white balance
+ * applied, are within 1 / kGreyTolerance of the green one count as near grey.
+ * Blocks darker than kGreyMinimum above black (on 8 bits) are too noisy.
+ */
+static constexpr int kGreyTolerance = 5;
+static constexpr int kGreyMinimum = 8;
+
 static constexpr unsigned int kRedYMul = 77; /* 0.299 * 256 */
 static constexpr unsigned int kGreenYMul = 150; /* 0.587 * 256 */
 static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
@@ -190,7 +199,11 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
 	uint64_t sumB = 0;                \
 	uint64_t nSamples = 0;            \
 	uint64_t sharpness = 0;           \
-	int gPrev = -1;
+	int gPrev = -1;                   \
+	uint64_t greyR = 0;               \
+	uint64_t greyG = 0;               \
+	uint64_t greyB = 0;               \
+	uint64_t greyCount = 0;
 
 #define SWSTATS_ACCUMULATE_LINE_STATS(div)              \
 	if (r < kSaturationThreshold * (div) &&         \
@@ -203,6 +216,18 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
 		if (gPrev >= 0)                         \
 			sharpness += std::abs(g - gPrev); \
 		gPrev = g;                              \
+		const int bl = greyBlack_ * (div);      \
+		const int gg = (g - bl) * 256;          \
+		const int rr = (r - bl) * greyGainR_;   \
+		const int bb = (b - bl) * greyGainB_;   \
+		if (g - bl > kGreyMinimum * (div) &&    \
+		    std::abs(rr - gg) * kGreyTolerance < gg && \
+		    std::abs(bb - gg) * kGreyTolerance < gg) { \
+			greyR += r;                     \
+			greyG += g;                     \
+			greyB += b;                     \
+			greyCount++;                    \
+		}                                       \
 	} else {                                        \
 		gPrev = -1;                             \
 	}                                               \
@@ -217,7 +242,11 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
 	stats.sum_.g() += sumG;     \
 	stats.sum_.b() += sumB;     \
 	stats.numPixels_ += nSamples;      \
-	stats.sharpness_ += sharpness;
+	stats.sharpness_ += sharpness;     \
+	stats.greySum_.r() += greyR;       \
+	stats.greySum_.g() += greyG;       \
+	stats.greySum_.b() += greyB;       \
+	stats.greyCount_ += greyCount;
 
 void SwStatsCpu::statsBGGR8Line0(const uint8_t *src[], SwIspStats &stats)
 {
@@ -401,6 +430,21 @@ void SwStatsCpu::statsGBRG12PLine0(const uint8_t *src[], SwIspStats &stats)
 }
 
 /**
+ * \brief Set the white balance applied to the frame
+ * \param[in] gains The white balance gains
+ * \param[in] blackLevel The black level, on 8 bits
+ *
+ * The statistics use them to find the blocks that are near grey in the
+ * processed frame.
+ */
+void SwStatsCpu::setWhiteBalance(const RGB<double> &gains, double blackLevel)
+{
+	greyGainR_ = std::lround(gains.r() * 256);
+	greyGainB_ = std::lround(gains.b() * 256);
+	greyBlack_ = std::lround(blackLevel);
+}
+
+/**
  * \brief Reset state to start statistics gathering for a new frame
  * \param[in] frame The frame number
  *
@@ -418,6 +462,8 @@ void SwStatsCpu::startFrame(uint32_t frame)
 		s.sum_ = RGB<uint64_t>({ 0, 0, 0 });
 		s.numPixels_ = 0;
 		s.sharpness_ = 0;
+		s.greySum_ = RGB<uint64_t>({ 0, 0, 0 });
+		s.greyCount_ = 0;
 		s.yHistogram.fill(0);
 	}
 }
@@ -437,11 +483,15 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
 		sharedStats_->sum_ = RGB<uint64_t>({ 0, 0, 0 });
 		sharedStats_->numPixels_ = 0;
 		sharedStats_->sharpness_ = 0;
+		sharedStats_->greySum_ = RGB<uint64_t>({ 0, 0, 0 });
+		sharedStats_->greyCount_ = 0;
 		sharedStats_->yHistogram.fill(0);
 		for (const auto &s : stats_) {
 			sharedStats_->sum_ += s.sum_;
 			sharedStats_->numPixels_ += s.numPixels_;
 			sharedStats_->sharpness_ += s.sharpness_;
+			sharedStats_->greySum_ += s.greySum_;
+			sharedStats_->greyCount_ += s.greyCount_;
 			for (unsigned int j = 0; j < SwIspStats::kYHistogramSize; j++)
 				sharedStats_->yHistogram[j] += s.yHistogram[j];
 		}

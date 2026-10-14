@@ -645,6 +645,12 @@ void CamssIspOpe::queueBuffers(Request *request, FrameBuffer *inputBuffer)
 	}
 
 	ipa_->queueRequest(frame, request->controls());
+	/*
+	 * The statistics look for the near grey blocks with the current white
+	 * balance gains, as the CPU debayer does.
+	 */
+	const DebayerParams &current = *sharedParams_;
+	stats_->setWhiteBalance(current.gains, current.blackLevel[1] * 255.0);
 	stats_->processFrame(frame, 0, input);
 	ipa_->computeParams(frame);
 	/* paramsComputed() will queue all the buffers once the params are known. */
@@ -1019,20 +1025,25 @@ void CamssIspOpe::pdafReady(const CamssPdafFrame &frame)
 
 /*
  * Replace the CPU statistics with the ones of the VFE, which cover the whole
- * frame: the sums from the Bayer grid of the white balance (regions as
- * blocks, on 8 bits, as the CPU statistics), the histogram from the Bayer
- * histogram, the sharpness from the focus statistics.
+ * frame: the sums and the near grey sums from the Bayer grid of the white
+ * balance (regions as blocks, on 8 bits, as the CPU statistics), the
+ * histogram from the Bayer histogram, the sharpness from the focus
+ * statistics.
  */
 void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 {
 	/* As the CPU statistics */
 	constexpr float kSumSaturation = 250.0f;
+	constexpr float kGreyTolerance = 5.0f;
+	constexpr float kGreyMinimum = 8.0f;
 
 	if (!stats.valid)
 		return;
 
-	RGB<uint64_t> sum{ { 0, 0, 0 } };
-	uint64_t count = 0;
+	const DebayerParams &params = *sharedParams_;
+	const float black = static_cast<float>(params.blackLevel[1] * 255.0);
+	RGB<uint64_t> sum{ { 0, 0, 0 } }, greySum{ { 0, 0, 0 } };
+	uint64_t count = 0, greyCount = 0;
 
 	for (const camss_stats_bg_region &region : vfeStats_->awb_bg) {
 		/* Green of the red lines, green of the blue lines, red, blue */
@@ -1053,10 +1064,21 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 
 		sum += RGB<uint64_t>({ r, g, b });
 		count += n;
+
+		const float gg = mg - black;
+		const float rr = (mr - black) * static_cast<float>(params.gains.r());
+		const float bb = (mb - black) * static_cast<float>(params.gains.b());
+		if (gg > kGreyMinimum && std::abs(rr - gg) * kGreyTolerance < gg &&
+		    std::abs(bb - gg) * kGreyTolerance < gg) {
+			greySum += RGB<uint64_t>({ r, g, b });
+			greyCount += n;
+		}
 	}
 
 	stats.sum_ = sum;
 	stats.numPixels_ = count;
+	stats.greySum_ = greySum;
+	stats.greyCount_ = greyCount;
 
 	/* 1024 bins of 10 bits to the 64 bins of the luminance on 8 bits */
 	constexpr unsigned int kBinsPerBin = CAMSS_STATS_BHIST_BINS / SwIspStats::kYHistogramSize;
@@ -1079,7 +1101,6 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 			      !inputSize_.isNull() && vfeStats_->tl_region_width &&
 			      vfeStats_->tl_region_height;
 	if (stats.tintlessValid) {
-		const float black = static_cast<float>(sharedParams_->blackLevel[1] * 255.0);
 		const unsigned int full = vfeStats_->tl_region_width *
 					  vfeStats_->tl_region_height / 4;
 
