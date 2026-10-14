@@ -33,6 +33,11 @@ struct IPASessionConfiguration {
 	struct {
 		std::optional<uint8_t> level;
 	} black;
+	struct {
+		bool available;
+		int32_t minPosition;
+		int32_t maxPosition;
+	} lens;
 };
 
 struct IPAActiveState {
@@ -54,6 +59,11 @@ struct IPAActiveState {
 	} awb;
 
 	Matrix<float, 3, 3> combinedMatrix;
+
+	struct {
+		int32_t lensPosition;
+		bool lensUpdated;
+	} af;
 
 	struct {
 		float gamma;
