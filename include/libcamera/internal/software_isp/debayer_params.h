@@ -50,6 +50,19 @@ struct DebayerParams {
 	}();
 	alignas(4) LscLookupTable lscLut = identityLscLut;
 	uint64_t lscLutVersion = 0;
+
+	/*
+	 * Phase detection autofocus pixels, corrected from their same colour
+	 * horizontal neighbours: a pattern repeated with the given period over
+	 * the pixel array, in the frame orientation, in modes without binning.
+	 */
+	static constexpr unsigned int kPdMaxPixels = 32;
+	bool pdEnabled = false;
+	unsigned int pdPeriodWidth = 0;
+	unsigned int pdPeriodHeight = 0;
+	unsigned int pdCount = 0;
+	std::array<uint16_t, kPdMaxPixels> pdX = {};
+	std::array<uint16_t, kPdMaxPixels> pdY = {};
 };
 
 } /* namespace libcamera */
