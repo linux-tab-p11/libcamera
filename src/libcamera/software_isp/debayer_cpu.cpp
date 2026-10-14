@@ -1338,6 +1338,7 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
 		return;
 	}
 
+	stats_->setWhiteBalance(params.gains, params.blackLevel[1] * 255.0f);
 	stats_->startFrame(frame);
 
 	workPendingMutex_.lock();

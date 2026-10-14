@@ -56,6 +56,9 @@ struct IPAActiveState {
 	struct {
 		RGB<float> gains;
 		unsigned int temperatureK;
+		unsigned int startupUpdates;
+		float greyFraction;
+		unsigned int heldUpdates;
 	} awb;
 
 	Matrix<float, 3, 3> combinedMatrix;

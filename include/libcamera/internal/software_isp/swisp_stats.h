@@ -42,6 +42,15 @@ struct SwIspStats {
 	 */
 	uint64_t sharpness_;
 	/**
+	 * \brief Sums of colour channels of the sampled pixels that are near
+	 * grey with the white balance gains applied to the frame
+	 */
+	RGB<uint64_t> greySum_;
+	/**
+	 * \brief Number of pixels in greySum_
+	 */
+	uint64_t greyCount_;
+	/**
 	 * \brief Number of bins in the yHistogram
 	 */
 	static constexpr unsigned int kYHistogramSize = 64;
