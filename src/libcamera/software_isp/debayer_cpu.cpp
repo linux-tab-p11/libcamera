@@ -49,7 +49,9 @@ private:
 	void memcpyNextLine(const uint8_t *linePointers[]);
 	void process2(uint32_t frame, const uint8_t *src, uint8_t *dst);
 	void process4(uint32_t frame, const uint8_t *src, uint8_t *dst);
-	void applyLsc(uint8_t *line, const uint8_t *srcLine);
+	void preprocessLine(uint8_t *line, const uint8_t *srcLine);
+	void correctPdPixels(uint8_t *line, unsigned int y);
+	void applyLsc(uint8_t *line, unsigned int y);
 
 	/* Max. supported Bayer pattern height is 4, debayering this requires 5 lines */
 	static constexpr unsigned int kMaxLineBuffers = 5;
@@ -706,6 +708,12 @@ void DebayerCpu::setupLsc(const StreamConfiguration &inputCfg)
 	}
 
 	lscMaxValue_ = (1 << bayerFormat.bitDepth) - 1;
+
+	/* Phase detection pixels only survive in modes without binning */
+	pdPossible_ = !sensorOutputSize_.isNull() &&
+		      sensorOutputSize_ == sensorCrop_.size();
+	pdOffsetX_ = pdPossible_ ? sensorCrop_.x : 0;
+	pdOffsetY_ = pdPossible_ ? sensorCrop_.y : 0;
 }
 
 /**
@@ -785,7 +793,7 @@ void DebayerCpuThread::setupInputMemcpy(const uint8_t *linePointers[])
 		memcpy(lineBuffers_[i].data(),
 		       linePointers[i + 1] - lineBufferPadding_,
 		       lineBufferLength_);
-		applyLsc(lineBuffers_[i].data(), linePointers[i + 1]);
+		preprocessLine(lineBuffers_[i].data(), linePointers[i + 1]);
 		linePointers[i + 1] = lineBuffers_[i].data() + lineBufferPadding_;
 	}
 
@@ -814,28 +822,96 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
 	memcpy(lineBuffers_[lineBufferIndex_].data(),
 	       linePointers[patternHeight] - lineBufferPadding_,
 	       lineBufferLength_);
-	applyLsc(lineBuffers_[lineBufferIndex_].data(), linePointers[patternHeight]);
+	preprocessLine(lineBuffers_[lineBufferIndex_].data(), linePointers[patternHeight]);
 	linePointers[patternHeight] = lineBuffers_[lineBufferIndex_].data() + lineBufferPadding_;
 
 	lineBufferIndex_ = (lineBufferIndex_ + 1) % (patternHeight + 1);
 }
 
 /*
- * Apply the lens shading gains to a line buffer copied from the input line at
- * srcLine. The gains of the two channels of the line are interpolated
- * vertically once per line, then horizontally for every pixel.
+ * Correct a line buffer copied from the input line at srcLine, before the
+ * statistics and the debayering: phase detection pixels, then lens shading.
  */
-void DebayerCpuThread::applyLsc(uint8_t *line, const uint8_t *srcLine)
+void DebayerCpuThread::preprocessLine(uint8_t *line, const uint8_t *srcLine)
 {
 	const DebayerParams &params = debayer_->params_;
 
-	if (!params.lscEnabled)
+	if (!params.lscEnabled && !params.pdEnabled)
 		return;
 
 	const unsigned int stride = debayer_->inputConfig_.stride;
 	const unsigned int y = (srcLine - frameStart_) / stride;
 	if (y >= debayer_->lscRowPos_.size())
 		return;
+
+	if (params.pdEnabled && debayer_->pdPossible_)
+		correctPdPixels(line, y);
+	if (params.lscEnabled)
+		applyLsc(line, y);
+}
+
+/*
+ * Replace the phase detection pixels of input line y in a line buffer with the
+ * mean of their same colour horizontal neighbours, 2 pixels away.
+ */
+void DebayerCpuThread::correctPdPixels(uint8_t *line, unsigned int y)
+{
+	const DebayerParams &params = debayer_->params_;
+	const unsigned int bpp = debayer_->inputConfig_.bpp;
+	const unsigned int pixels = debayer_->lscColumnPos_.size();
+	const unsigned int periodW = params.pdPeriodWidth;
+	const unsigned int periodH = params.pdPeriodHeight;
+	const unsigned int padPixels = debayer_->inputConfig_.patternSize.width;
+	/* Input frame column of line buffer pixel 0, in the pixel array */
+	const int x0 = debayer_->window_.x - padPixels + debayer_->pdOffsetX_;
+	const unsigned int yy = (y + debayer_->pdOffsetY_) % periodH;
+
+	auto get = [&](unsigned int i) -> unsigned int {
+		if (bpp == 8)
+			return line[i];
+		if (bpp == 16)
+			return reinterpret_cast<uint16_t *>(line)[i];
+		const uint8_t *p = line + i / 4 * 5;
+		return p[i % 4] << 2 | ((p[4] >> (2 * (i % 4))) & 3);
+	};
+	auto set = [&](unsigned int i, unsigned int v) {
+		if (bpp == 8) {
+			line[i] = v;
+		} else if (bpp == 16) {
+			reinterpret_cast<uint16_t *>(line)[i] = v;
+		} else {
+			uint8_t *p = line + i / 4 * 5;
+			const unsigned int shift = 2 * (i % 4);
+			p[i % 4] = v >> 2;
+			p[4] = (p[4] & ~(3 << shift)) | ((v & 3) << shift);
+		}
+	};
+
+	for (unsigned int k = 0; k < params.pdCount; k++) {
+		if (params.pdY[k] != yy)
+			continue;
+
+		/* First line buffer pixel in this column of the pattern */
+		int first = (static_cast<int>(params.pdX[k]) - x0) % static_cast<int>(periodW);
+		if (first < 0)
+			first += periodW;
+
+		for (unsigned int i = first; i < pixels; i += periodW) {
+			if (i < 2 || i + 2 >= pixels)
+				continue;
+			set(i, (get(i - 2) + get(i + 2) + 1) / 2);
+		}
+	}
+}
+
+/*
+ * Apply the lens shading gains to input line y in a line buffer. The gains of
+ * the two channels of the line are interpolated vertically once per line, then
+ * horizontally for every pixel.
+ */
+void DebayerCpuThread::applyLsc(uint8_t *line, unsigned int y)
+{
+	const DebayerParams &params = debayer_->params_;
 
 	const unsigned int gridW = params.lscGridWidth;
 	const unsigned int gridH = params.lscGridHeight;

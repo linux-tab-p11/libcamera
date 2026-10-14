@@ -147,6 +147,11 @@ private:
 	unsigned int lscChannel_[2][2]; /* Grid channel at [y & 1][x & 1] */
 	unsigned int lscMaxValue_;
 
+	/* Phase detection pixels: frame offset in the pixel array, if unbinned */
+	bool pdPossible_;
+	unsigned int pdOffsetX_;
+	unsigned int pdOffsetY_;
+
 	debayerFn debayer0_;
 	debayerFn debayer1_;
 	debayerFn debayer2_;
