@@ -66,6 +66,27 @@ Debayer::~Debayer()
 }
 
 /**
+ * \brief Set the geometry of the sensor frames fed to the debayer
+ * \param[in] analogCrop The area of the pixel array read out by the sensor
+ * \param[in] outputSize The size of the frames output by the sensor
+ * \param[in] arraySize The size of the sensor pixel array
+ * \param[in] transform The flips applied by the sensor
+ *
+ * The geometry maps frame pixels to the sensor pixel array, which is needed to
+ * apply corrections calibrated on the whole pixel array, such as lens shading.
+ * An empty \a outputSize marks the geometry as unknown, frames are then
+ * assumed to cover the whole pixel array.
+ */
+void Debayer::setSensorGeometry(const Rectangle &analogCrop, const Size &outputSize,
+				const Size &arraySize, Transform transform)
+{
+	sensorCrop_ = analogCrop;
+	sensorOutputSize_ = outputSize;
+	pixelArraySize_ = arraySize;
+	sensorTransform_ = transform;
+}
+
+/**
  * \fn int Debayer::configure()
  * \brief Configure the debayer object according to the passed in parameters
  * \param[in] inputCfg The input configuration

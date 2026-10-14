@@ -1604,6 +1604,10 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
 	} else {
 		ipa::soft::IPAConfigInfo configInfo;
 		configInfo.sensorControls = data->sensor_->controls();
+		ret = data->sensor_->sensorInfo(&configInfo.sensorInfo);
+		if (ret)
+			LOG(SimplePipeline, Warning) << "Unable to get sensor info";
+		configInfo.transform = static_cast<uint32_t>(config->combinedTransform());
 		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo);
 	}
 }

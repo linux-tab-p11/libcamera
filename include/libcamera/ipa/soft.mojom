@@ -10,6 +10,8 @@ import "include/libcamera/ipa/core.mojom";
 
 struct IPAConfigInfo {
 	libcamera.ControlInfoMap sensorControls;
+	libcamera.IPACameraSensorInfo sensorInfo;
+	uint32 transform;
 };
 
 interface IPASoftInterface {

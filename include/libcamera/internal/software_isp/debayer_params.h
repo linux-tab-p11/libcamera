@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <array>
 #include <stdint.h>
 
 #include "libcamera/internal/matrix.h"
@@ -25,6 +26,17 @@ struct DebayerParams {
 	float gamma = 1.0;
 	float contrastExp = 1.0;
 	RGB<float> gains = RGB<float>({ 1.0, 1.0, 1.0 });
+
+	/*
+	 * Lens shading correction: gains for the R, Gr, Gb and B channels on a
+	 * grid spanning the whole sensor pixel array, in the sensor native
+	 * orientation, stored row-major.
+	 */
+	static constexpr unsigned int kLscMaxGridSize = 32;
+	bool lscEnabled = false;
+	unsigned int lscGridWidth = 0;
+	unsigned int lscGridHeight = 0;
+	std::array<float, kLscMaxGridSize * kLscMaxGridSize> lscGains[4] = {};
 };
 
 } /* namespace libcamera */

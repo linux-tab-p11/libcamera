@@ -19,6 +19,7 @@
 
 #include <libcamera/geometry.h>
 #include <libcamera/stream.h>
+#include <libcamera/transform.h>
 
 #include "libcamera/internal/bayer_format.h"
 #include "libcamera/internal/dma_buf_allocator.h"
@@ -58,6 +59,9 @@ public:
 
 	unsigned int frameSize() { return outputConfig_.frameSize; }
 
+	void setSensorGeometry(const Rectangle &analogCrop, const Size &outputSize,
+			       const Size &arraySize, Transform transform);
+
 	Signal<FrameBuffer *> inputBufferReady;
 	Signal<FrameBuffer *> outputBufferReady;
 
@@ -86,6 +90,12 @@ private:
 	virtual Size patternSize(PixelFormat inputFormat) = 0;
 
 protected:
+	/* Sensor geometry, used to map frame pixels to the pixel array */
+	Rectangle sensorCrop_;
+	Size sensorOutputSize_;
+	Size pixelArraySize_;
+	Transform sensorTransform_ = Transform::Identity;
+
 	void dmaSyncBegin(std::vector<DmaSyncer> &dmaSyncers, FrameBuffer *input, FrameBuffer *output);
 	static bool isStandardBayerOrder(BayerFormat::Order order);
 };
