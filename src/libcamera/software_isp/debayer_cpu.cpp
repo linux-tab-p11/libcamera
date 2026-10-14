@@ -1111,18 +1111,33 @@ void DebayerCpu::updateLookupTables(const DebayerParams &params)
 			const unsigned int redIndex = swapRedBlueGains_ ? 2 : 0;
 			const unsigned int greenIndex = 1;
 			const unsigned int blueIndex = swapRedBlueGains_ ? 0 : 2;
+			/*
+			 * The combined matrix includes the white balance gains,
+			 * column by column. Clip each channel at the white
+			 * level after its gain, before the colour correction:
+			 * clipped highlights then stay white instead of taking
+			 * the hue the matrix gives to the channels pushed over
+			 * the white level by the gains.
+			 */
+			const float range = kRGBLookupSize - 1 - black;
+			const RGB<float> limit{ { range / std::max(params.gains.r(), 1.0f),
+						  range / std::max(params.gains.g(), 1.0f),
+						  range / std::max(params.gains.b(), 1.0f) } };
 			for (unsigned int i = 0; i < kRGBLookupSize; i++) {
 				const float v = i - black;
-				red[i].r = std::round(v * params.combinedMatrix[redIndex][0]);
-				red[i].g = std::round(v * params.combinedMatrix[greenIndex][0]);
-				red[i].b = std::round(v * params.combinedMatrix[blueIndex][0]);
+				const float vr = std::min(v, limit.r());
+				const float vg = std::min(v, limit.g());
+				const float vb = std::min(v, limit.b());
+				red[i].r = std::round(vr * params.combinedMatrix[redIndex][0]);
+				red[i].g = std::round(vr * params.combinedMatrix[greenIndex][0]);
+				red[i].b = std::round(vr * params.combinedMatrix[blueIndex][0]);
 				/* The black level is added back once, with the green column */
-				green[i].r = std::round(v * params.combinedMatrix[redIndex][1] + black);
-				green[i].g = std::round(v * params.combinedMatrix[greenIndex][1] + black);
-				green[i].b = std::round(v * params.combinedMatrix[blueIndex][1] + black);
-				blue[i].r = std::round(v * params.combinedMatrix[redIndex][2]);
-				blue[i].g = std::round(v * params.combinedMatrix[greenIndex][2]);
-				blue[i].b = std::round(v * params.combinedMatrix[blueIndex][2]);
+				green[i].r = std::round(vg * params.combinedMatrix[redIndex][1] + black);
+				green[i].g = std::round(vg * params.combinedMatrix[greenIndex][1] + black);
+				green[i].b = std::round(vg * params.combinedMatrix[blueIndex][1] + black);
+				blue[i].r = std::round(vb * params.combinedMatrix[redIndex][2]);
+				blue[i].g = std::round(vb * params.combinedMatrix[greenIndex][2]);
+				blue[i].b = std::round(vb * params.combinedMatrix[blueIndex][2]);
 				gammaLut_[i] = gammaTable_[i / div];
 			}
 		}
