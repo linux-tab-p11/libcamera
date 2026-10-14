@@ -139,6 +139,14 @@ private:
 	bool ccmEnabled_;
 	DebayerParams params_;
 
+	/* Lens shading correction */
+	void setupLsc(const StreamConfiguration &inputCfg);
+	/* Positions in the pixel array, from 0.0 to 1.0 */
+	std::vector<float> lscColumnPos_; /* of each line buffer pixel */
+	std::vector<float> lscRowPos_; /* of each input line */
+	unsigned int lscChannel_[2][2]; /* Grid channel at [y & 1][x & 1] */
+	unsigned int lscMaxValue_;
+
 	debayerFn debayer0_;
 	debayerFn debayer1_;
 	debayerFn debayer2_;

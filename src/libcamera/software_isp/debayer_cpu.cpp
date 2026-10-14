@@ -49,6 +49,7 @@ private:
 	void memcpyNextLine(const uint8_t *linePointers[]);
 	void process2(uint32_t frame, const uint8_t *src, uint8_t *dst);
 	void process4(uint32_t frame, const uint8_t *src, uint8_t *dst);
+	void applyLsc(uint8_t *line, const uint8_t *srcLine);
 
 	/* Max. supported Bayer pattern height is 4, debayering this requires 5 lines */
 	static constexpr unsigned int kMaxLineBuffers = 5;
@@ -62,6 +63,16 @@ private:
 	unsigned int lineBufferIndex_;
 	std::vector<uint8_t> lineBuffers_[kMaxLineBuffers];
 	bool enableInputMemcpy_;
+	const uint8_t *frameStart_;
+
+	/* Lens shading grid column and weight of each line buffer pixel */
+	struct LscColumn {
+		unsigned int index;
+		float weight;
+	};
+	std::vector<LscColumn> lscColumns_;
+	unsigned int lscGridWidth_;
+	std::vector<float> lscRowGains_[2];
 };
 
 /**
@@ -611,6 +622,8 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
 	 */
 	stats_->setWindow(Rectangle(window_.size()));
 
+	setupLsc(inputCfg);
+
 	unsigned int yStart = 0;
 	unsigned int linesPerThread = (window_.height / threads_.size()) &
 				      ~(inputConfig_.patternSize.height - 1);
@@ -623,6 +636,76 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
 	threads_[i]->configure(yStart, window_.height);
 
 	return 0;
+}
+
+/*
+ * Map the pixels of the input frame to the lens shading grid. The grid spans
+ * the sensor pixel array in its native orientation, so undo the sensor flips,
+ * then scale from the sensor output (binned) to the analog crop.
+ */
+void DebayerCpu::setupLsc(const StreamConfiguration &inputCfg)
+{
+	const BayerFormat bayerFormat = BayerFormat::fromPixelFormat(inputCfg.pixelFormat);
+	const unsigned int padPixels = inputConfig_.patternSize.width;
+	const unsigned int bufferPixels = window_.width + 2 * padPixels;
+
+	Rectangle crop = sensorCrop_;
+	Size output = sensorOutputSize_;
+	Size array = pixelArraySize_;
+	if (output.isNull() || crop.isNull() || array.isNull()) {
+		crop = Rectangle(inputCfg.size);
+		output = inputCfg.size;
+		array = inputCfg.size;
+	}
+
+	const bool hflip = !!(sensorTransform_ & Transform::HFlip);
+	const bool vflip = !!(sensorTransform_ & Transform::VFlip);
+
+	/* Positions in units of the pixel array size, 0.0 to 1.0 */
+	auto arrayX = [&](int x) {
+		float pos = crop.x + (x + 0.5f) * crop.width / output.width;
+		pos /= array.width;
+		return hflip ? 1.0f - pos : pos;
+	};
+	auto arrayY = [&](int y) {
+		float pos = crop.y + (y + 0.5f) * crop.height / output.height;
+		pos /= array.height;
+		return vflip ? 1.0f - pos : pos;
+	};
+
+	lscColumnPos_.resize(bufferPixels);
+	for (unsigned int i = 0; i < bufferPixels; i++) {
+		int x = std::clamp<int>(window_.x + i - padPixels, 0, inputCfg.size.width - 1);
+		lscColumnPos_[i] = std::clamp(arrayX(x), 0.0f, 1.0f);
+	}
+
+	lscRowPos_.resize(inputCfg.size.height);
+	for (unsigned int y = 0; y < inputCfg.size.height; y++)
+		lscRowPos_[y] = arrayY(y);
+
+	/* Grid channels are R, Gr, Gb, B */
+	static constexpr unsigned int R = 0, GR = 1, GB = 2, B = 3;
+	switch (bayerFormat.order) {
+	case BayerFormat::BGGR:
+		lscChannel_[0][0] = B, lscChannel_[0][1] = GB;
+		lscChannel_[1][0] = GR, lscChannel_[1][1] = R;
+		break;
+	case BayerFormat::GBRG:
+		lscChannel_[0][0] = GB, lscChannel_[0][1] = B;
+		lscChannel_[1][0] = R, lscChannel_[1][1] = GR;
+		break;
+	case BayerFormat::GRBG:
+		lscChannel_[0][0] = GR, lscChannel_[0][1] = R;
+		lscChannel_[1][0] = B, lscChannel_[1][1] = GB;
+		break;
+	case BayerFormat::RGGB:
+	default:
+		lscChannel_[0][0] = R, lscChannel_[0][1] = GR;
+		lscChannel_[1][0] = GB, lscChannel_[1][1] = B;
+		break;
+	}
+
+	lscMaxValue_ = (1 << bayerFormat.bitDepth) - 1;
 }
 
 /**
@@ -638,6 +721,9 @@ void DebayerCpuThread::configure(unsigned int yStart, unsigned int yEnd)
 
 	yStart_ = yStart;
 	yEnd_ = yEnd;
+
+	/* Recompute the lens shading columns for the new geometry */
+	lscGridWidth_ = 0;
 
 	/* pad with patternSize.Width on both left and right side */
 	lineBufferPadding_ = inputConfig.patternSize.width * inputConfig.bpp / 8;
@@ -699,6 +785,7 @@ void DebayerCpuThread::setupInputMemcpy(const uint8_t *linePointers[])
 		memcpy(lineBuffers_[i].data(),
 		       linePointers[i + 1] - lineBufferPadding_,
 		       lineBufferLength_);
+		applyLsc(lineBuffers_[i].data(), linePointers[i + 1]);
 		linePointers[i + 1] = lineBuffers_[i].data() + lineBufferPadding_;
 	}
 
@@ -727,9 +814,93 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
 	memcpy(lineBuffers_[lineBufferIndex_].data(),
 	       linePointers[patternHeight] - lineBufferPadding_,
 	       lineBufferLength_);
+	applyLsc(lineBuffers_[lineBufferIndex_].data(), linePointers[patternHeight]);
 	linePointers[patternHeight] = lineBuffers_[lineBufferIndex_].data() + lineBufferPadding_;
 
 	lineBufferIndex_ = (lineBufferIndex_ + 1) % (patternHeight + 1);
+}
+
+/*
+ * Apply the lens shading gains to a line buffer copied from the input line at
+ * srcLine. The gains of the two channels of the line are interpolated
+ * vertically once per line, then horizontally for every pixel.
+ */
+void DebayerCpuThread::applyLsc(uint8_t *line, const uint8_t *srcLine)
+{
+	const DebayerParams &params = debayer_->params_;
+
+	if (!params.lscEnabled)
+		return;
+
+	const unsigned int stride = debayer_->inputConfig_.stride;
+	const unsigned int y = (srcLine - frameStart_) / stride;
+	if (y >= debayer_->lscRowPos_.size())
+		return;
+
+	const unsigned int gridW = params.lscGridWidth;
+	const unsigned int gridH = params.lscGridHeight;
+	const float posY = std::clamp(debayer_->lscRowPos_[y], 0.0f, 1.0f) * (gridH - 1);
+	const unsigned int row = std::min<unsigned int>(posY, gridH - 2);
+	const float wy = posY - row;
+
+	for (unsigned int p = 0; p < 2; p++) {
+		const auto &gains = params.lscGains[debayer_->lscChannel_[y & 1][p]];
+		const float *top = &gains[row * gridW];
+		const float *bottom = top + gridW;
+
+		lscRowGains_[p].resize(gridW);
+		for (unsigned int i = 0; i < gridW; i++)
+			lscRowGains_[p][i] = top[i] + (bottom[i] - top[i]) * wy;
+	}
+
+	if (lscGridWidth_ != gridW) {
+		const auto &pos = debayer_->lscColumnPos_;
+
+		lscColumns_.resize(pos.size());
+		for (unsigned int i = 0; i < pos.size(); i++) {
+			const float posX = pos[i] * (gridW - 1);
+			lscColumns_[i].index = std::min<unsigned int>(posX, gridW - 2);
+			lscColumns_[i].weight = posX - lscColumns_[i].index;
+		}
+		lscGridWidth_ = gridW;
+	}
+
+	const float black = params.blackLevel[1] * (debayer_->lscMaxValue_ + 1);
+	const float maxValue = debayer_->lscMaxValue_;
+	const auto &columns = lscColumns_;
+	const float *rowGains[2] = { lscRowGains_[0].data(), lscRowGains_[1].data() };
+
+	auto correct = [&](unsigned int i, unsigned int value) -> unsigned int {
+		const LscColumn &c = columns[i];
+		const float *g = rowGains[i & 1] + c.index;
+		const float gain = g[0] + (g[1] - g[0]) * c.weight;
+		float v = (value - black) * gain + black;
+		return value <= black ? value : std::min(v, maxValue);
+	};
+
+	const unsigned int pixels = columns.size();
+	const unsigned int bpp = debayer_->inputConfig_.bpp;
+
+	if (bpp == 8) {
+		for (unsigned int i = 0; i < pixels; i++)
+			line[i] = correct(i, line[i]);
+	} else if (bpp == 16) {
+		uint16_t *line16 = reinterpret_cast<uint16_t *>(line);
+		for (unsigned int i = 0; i < pixels; i++)
+			line16[i] = correct(i, line16[i]);
+	} else if (bpp == 10) {
+		/* CSI-2 packed: 4 MSB bytes, then a byte with 4 x 2 LSBs */
+		for (unsigned int i = 0; i + 3 < pixels; i += 4, line += 5) {
+			uint8_t lsbs = 0;
+			for (unsigned int j = 0; j < 4; j++) {
+				unsigned int v = line[j] << 2 | ((line[4] >> (2 * j)) & 3);
+				v = correct(i + j, v);
+				line[j] = v >> 2;
+				lsbs |= (v & 3) << (2 * j);
+			}
+			line[4] = lsbs;
+		}
+	}
 }
 
 /**
@@ -741,6 +912,8 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
 void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
 {
 	Rectangle &window = debayer_->window_;
+
+	frameStart_ = src;
 
 	/* Adjust src to top left corner of the window */
 	src += (window.y + yStart_) * debayer_->inputConfig_.stride +

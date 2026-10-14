@@ -271,6 +271,11 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 	if (ret < 0)
 		return ret;
 
+	debayer_->setSensorGeometry(configInfo.sensorInfo.analogCrop,
+				    configInfo.sensorInfo.outputSize,
+				    configInfo.sensorInfo.activeAreaSize,
+				    static_cast<Transform>(configInfo.transform));
+
 	ret = debayer_->configure(inputCfg, outputCfgs, ccmEnabled_);
 	if (ret < 0)
 		return ret;
