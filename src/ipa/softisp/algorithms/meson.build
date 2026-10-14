@@ -8,5 +8,6 @@ softisp_ipa_algorithms = files([
     'blc.cpp',
     'ccm.cpp',
     'lsc.cpp',
+    'lsc_mesh.cpp',
     'pdpixels.cpp',
 ])

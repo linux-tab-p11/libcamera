@@ -52,6 +52,17 @@ struct DebayerParams {
 	uint64_t lscLutVersion = 0;
 
 	/*
+	 * Lens shading mesh for the VFE (LscMesh algorithm): gains for the R,
+	 * Gr, Gb and B channels on a grid spanning the whole sensor pixel array,
+	 * in the sensor native orientation, stored row-major.
+	 */
+	static constexpr unsigned int kLscMaxGridSize = 32;
+	bool lscEnabled = false;
+	unsigned int lscGridWidth = 0;
+	unsigned int lscGridHeight = 0;
+	std::array<float, kLscMaxGridSize * kLscMaxGridSize> lscGains[4] = {};
+
+	/*
 	 * Phase detection autofocus pixels, corrected from their same colour
 	 * horizontal neighbours: a pattern repeated with the given period over
 	 * the pixel array, in the frame orientation, in modes without binning.
