@@ -1095,6 +1095,13 @@ void DebayerCpu::updateLookupTables(const DebayerParams &params)
 	};
 	const unsigned int gammaTableSize = gammaTable_.size();
 	const double div = static_cast<double>(kRGBLookupSize) / gammaTableSize;
+	/*
+	 * The gains and the colour correction matrix apply to the pixel values
+	 * above the black level, which the gamma table subtracts afterwards:
+	 * apply them to (value - black) and add the black level back, or the
+	 * black level gets amplified too and tints the image.
+	 */
+	const float black = params.blackLevel[1] * kRGBLookupSize;
 	if (ccmEnabled_) {
 		if (gammaUpdateNeeded ||
 		    matrixChanged(params.combinedMatrix, params_.combinedMatrix)) {
@@ -1105,15 +1112,17 @@ void DebayerCpu::updateLookupTables(const DebayerParams &params)
 			const unsigned int greenIndex = 1;
 			const unsigned int blueIndex = swapRedBlueGains_ ? 0 : 2;
 			for (unsigned int i = 0; i < kRGBLookupSize; i++) {
-				red[i].r = std::round(i * params.combinedMatrix[redIndex][0]);
-				red[i].g = std::round(i * params.combinedMatrix[greenIndex][0]);
-				red[i].b = std::round(i * params.combinedMatrix[blueIndex][0]);
-				green[i].r = std::round(i * params.combinedMatrix[redIndex][1]);
-				green[i].g = std::round(i * params.combinedMatrix[greenIndex][1]);
-				green[i].b = std::round(i * params.combinedMatrix[blueIndex][1]);
-				blue[i].r = std::round(i * params.combinedMatrix[redIndex][2]);
-				blue[i].g = std::round(i * params.combinedMatrix[greenIndex][2]);
-				blue[i].b = std::round(i * params.combinedMatrix[blueIndex][2]);
+				const float v = i - black;
+				red[i].r = std::round(v * params.combinedMatrix[redIndex][0]);
+				red[i].g = std::round(v * params.combinedMatrix[greenIndex][0]);
+				red[i].b = std::round(v * params.combinedMatrix[blueIndex][0]);
+				/* The black level is added back once, with the green column */
+				green[i].r = std::round(v * params.combinedMatrix[redIndex][1] + black);
+				green[i].g = std::round(v * params.combinedMatrix[greenIndex][1] + black);
+				green[i].b = std::round(v * params.combinedMatrix[blueIndex][1] + black);
+				blue[i].r = std::round(v * params.combinedMatrix[redIndex][2]);
+				blue[i].g = std::round(v * params.combinedMatrix[greenIndex][2]);
+				blue[i].b = std::round(v * params.combinedMatrix[blueIndex][2]);
 				gammaLut_[i] = gammaTable_[i / div];
 			}
 		}
@@ -1125,7 +1134,10 @@ void DebayerCpu::updateLookupTables(const DebayerParams &params)
 			auto &blue = swapRedBlueGains_ ? red_ : blue_;
 			for (unsigned int i = 0; i < kRGBLookupSize; i++) {
 				/* Apply gamma after gain! */
-				const RGB<float> lutGains = (gains * i / div).min(gammaTableSize - 1);
+				const float v = std::max(i - black, 0.0f);
+				const RGB<float> lutGains =
+					((gains * v + std::min<float>(i, black)) / div)
+						.min(gammaTableSize - 1);
 				red[i] = gammaTable_[static_cast<unsigned int>(lutGains.r())];
 				green[i] = gammaTable_[static_cast<unsigned int>(lutGains.g())];
 				blue[i] = gammaTable_[static_cast<unsigned int>(lutGains.b())];
