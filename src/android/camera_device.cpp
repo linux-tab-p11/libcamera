@@ -379,7 +379,10 @@ int CameraDevice::initialize(const CameraConfigData *cameraConfigData)
 		orientation_ = 0;
 	}
 
-	return capabilities_.initialize(camera_, orientation_, facing_);
+	if (cameraConfigData && !cameraConfigData->flash.empty())
+		flash_ = CameraFlash::create(cameraConfigData->flash);
+
+	return capabilities_.initialize(camera_, orientation_, facing_, !!flash_);
 }
 
 /*
@@ -407,6 +410,12 @@ int CameraDevice::open(const hw_module_t *hardwareModule)
 	camera3Device_.ops = &hal_dev_ops;
 	camera3Device_.priv = this;
 
+	/* The torch goes off: the device drives the LED while it is open */
+	if (flash_)
+		flash_->set(false);
+
+	open_ = true;
+
 	return 0;
 }
 
@@ -415,6 +424,8 @@ void CameraDevice::close()
 	stop();
 
 	camera_->release();
+
+	open_ = false;
 
 	CameraBuffer::clearMappings();
 }
@@ -449,6 +460,13 @@ void CameraDevice::stop()
 	streams_.clear();
 
 	state_ = State::Stopped;
+
+	MutexLocker flashLock(flashMutex_);
+	preflash_ = false;
+	precaptureLeft_ = 0;
+	torch_ = false;
+	pendingFlashCaptures_ = 0;
+	setFlash(false);
 }
 
 unsigned int CameraDevice::maxJpegBufferSize() const
@@ -1096,6 +1114,8 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
 
 	descriptor->settings_ = lastSettings_;
 
+	processFlash(descriptor.get());
+
 	LOG(HAL, Debug) << "Queueing request " << descriptor->request_->cookie()
 			<< " with " << descriptor->buffers_.size() << " streams";
 
@@ -1280,6 +1300,8 @@ void CameraDevice::requestComplete(Request *request)
 {
 	Camera3RequestDescriptor *descriptor =
 		reinterpret_cast<Camera3RequestDescriptor *>(request->cookie());
+
+	flashRequestComplete(descriptor);
 
 	/*
 	 * Prepare the capture result for the Android camera stack.
@@ -1529,6 +1551,150 @@ void CameraDevice::streamProcessingComplete(Camera3RequestDescriptor::StreamBuff
 	completeDescriptor(streamBuffer->request);
 }
 
+/*
+ * The flash LED. The torch follows ANDROID_FLASH_MODE_TORCH. For the AE modes
+ * with flash, the LED goes on at the precapture trigger: the AE settles with
+ * it during the precapture sequence, and it stays on until the still capture
+ * completes. In auto flash mode the scene needs the flash when the analogue
+ * gain of the last frames without it is high.
+ */
+namespace {
+
+/* Requests of the precapture sequence: about a second for the AE to settle */
+constexpr unsigned int kPrecaptureFlashRequests = 30;
+/* Requests after the precapture sequence before giving up on the capture */
+constexpr unsigned int kPreflashTimeout = 90;
+/* Analogue gain thresholds of the auto flash, with hysteresis */
+constexpr float kDarkGain = 4.0f;
+constexpr float kBrightGain = 3.0f;
+/* Requests in flight that the LED may still have lit when it goes off */
+constexpr unsigned int kFlashCooldown = 8;
+
+uint8_t settingU8(const CameraMetadata &settings, uint32_t tag, uint8_t def)
+{
+	camera_metadata_ro_entry_t entry;
+	if (settings.isValid() && settings.getEntry(tag, &entry) && entry.count)
+		return *entry.data.u8;
+	return def;
+}
+
+} /* namespace */
+
+void CameraDevice::setFlash(bool on)
+{
+	if (!flash_ || flash_->on() == on)
+		return;
+
+	flash_->set(on);
+	if (!on)
+		flashCooldown_ = kFlashCooldown;
+}
+
+void CameraDevice::processFlash(Camera3RequestDescriptor *descriptor)
+{
+	const CameraMetadata &settings = descriptor->settings_;
+	uint8_t aeMode = settingU8(settings, ANDROID_CONTROL_AE_MODE,
+				   ANDROID_CONTROL_AE_MODE_ON);
+	uint8_t trigger = settingU8(settings, ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
+				    ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE);
+
+	if (!flash_) {
+		if (trigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START)
+			descriptor->aeState_ = ANDROID_CONTROL_AE_STATE_PRECAPTURE;
+		else
+			descriptor->aeState_ = ANDROID_CONTROL_AE_STATE_CONVERGED;
+		descriptor->flashState_ = ANDROID_FLASH_STATE_UNAVAILABLE;
+		return;
+	}
+
+	uint8_t flashMode = settingU8(settings, ANDROID_FLASH_MODE,
+				      ANDROID_FLASH_MODE_OFF);
+	uint8_t intent = settingU8(settings, ANDROID_CONTROL_CAPTURE_INTENT,
+				   ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW);
+
+	MutexLocker locker(flashMutex_);
+
+	bool always = aeMode == ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH;
+	bool autoFlash = aeMode == ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH;
+	bool aeFlash = always || (autoFlash && dark_);
+
+	if (trigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START) {
+		preflash_ = aeFlash;
+		precaptureLeft_ = aeFlash ? kPrecaptureFlashRequests : 1;
+		preflashIdle_ = 0;
+	} else if (trigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL) {
+		preflash_ = false;
+		precaptureLeft_ = 0;
+	}
+
+	if (!always && !autoFlash)
+		preflash_ = false;
+
+	if (intent == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE &&
+	    (preflash_ || always)) {
+		descriptor->flashCapture_ = true;
+		pendingFlashCaptures_++;
+		preflash_ = false;
+		precaptureLeft_ = 0;
+	}
+
+	if (preflash_ && !precaptureLeft_ && ++preflashIdle_ > kPreflashTimeout)
+		preflash_ = false;
+
+	torch_ = flashMode == ANDROID_FLASH_MODE_TORCH &&
+		 (aeMode == ANDROID_CONTROL_AE_MODE_ON ||
+		  aeMode == ANDROID_CONTROL_AE_MODE_OFF);
+
+	bool on = torch_ || preflash_ || pendingFlashCaptures_;
+	setFlash(on);
+
+	if (precaptureLeft_) {
+		precaptureLeft_--;
+		descriptor->aeState_ = ANDROID_CONTROL_AE_STATE_PRECAPTURE;
+	} else if (autoFlash && dark_ && !on) {
+		descriptor->aeState_ = ANDROID_CONTROL_AE_STATE_FLASH_REQUIRED;
+	} else {
+		descriptor->aeState_ = ANDROID_CONTROL_AE_STATE_CONVERGED;
+	}
+
+	descriptor->flashState_ = on ? ANDROID_FLASH_STATE_FIRED
+				     : ANDROID_FLASH_STATE_READY;
+}
+
+void CameraDevice::flashRequestComplete(Camera3RequestDescriptor *descriptor)
+{
+	if (!flash_)
+		return;
+
+	MutexLocker locker(flashMutex_);
+
+	if (descriptor->flashCapture_) {
+		if (pendingFlashCaptures_)
+			pendingFlashCaptures_--;
+		if (!pendingFlashCaptures_ && !torch_ && !preflash_)
+			setFlash(false);
+		return;
+	}
+
+	/* Estimate the scene brightness on the frames without the flash */
+	if (flashCooldown_) {
+		flashCooldown_--;
+		return;
+	}
+
+	if (flash_->on() || descriptor->request_->status() != Request::RequestComplete)
+		return;
+
+	const auto &gain = descriptor->request_->metadata().get(controls::AnalogueGain);
+	if (!gain)
+		return;
+
+	if (*gain >= kDarkGain)
+		dark_ = true;
+	else if (*gain < kBrightGain)
+		dark_ = false;
+}
+
 std::string CameraDevice::logPrefix() const
 {
 	return "'" + camera_->id() + "'";
@@ -1612,7 +1778,8 @@ CameraDevice::getResultMetadata(const Camera3RequestDescriptor &descriptor) cons
 	value = ANDROID_CONTROL_AE_LOCK_OFF;
 	resultMetadata->addEntry(ANDROID_CONTROL_AE_LOCK, value);
 
-	value = ANDROID_CONTROL_AE_MODE_ON;
+	found = settings.getEntry(ANDROID_CONTROL_AE_MODE, &entry);
+	value = found ? *entry.data.u8 : (uint8_t)ANDROID_CONTROL_AE_MODE_ON;
 	resultMetadata->addEntry(ANDROID_CONTROL_AE_MODE, value);
 
 	if (settings.getEntry(ANDROID_CONTROL_AE_TARGET_FPS_RANGE, &entry))
@@ -1629,7 +1796,7 @@ CameraDevice::getResultMetadata(const Camera3RequestDescriptor &descriptor) cons
 			(uint8_t)ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
 	resultMetadata->addEntry(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER, value);
 
-	value = ANDROID_CONTROL_AE_STATE_CONVERGED;
+	value = descriptor.aeState_;
 	resultMetadata->addEntry(ANDROID_CONTROL_AE_STATE, value);
 
 	value = ANDROID_CONTROL_AF_MODE_OFF;
@@ -1665,10 +1832,11 @@ CameraDevice::getResultMetadata(const Camera3RequestDescriptor &descriptor) cons
 	value = ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
 	resultMetadata->addEntry(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE, value);
 
-	value = ANDROID_FLASH_MODE_OFF;
+	found = settings.getEntry(ANDROID_FLASH_MODE, &entry);
+	value = found ? *entry.data.u8 : (uint8_t)ANDROID_FLASH_MODE_OFF;
 	resultMetadata->addEntry(ANDROID_FLASH_MODE, value);
 
-	value = ANDROID_FLASH_STATE_UNAVAILABLE;
+	value = descriptor.flashState_;
 	resultMetadata->addEntry(ANDROID_FLASH_STATE, value);
 
 	if (settings.getEntry(ANDROID_LENS_APERTURE, &entry))

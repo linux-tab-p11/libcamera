@@ -25,6 +25,7 @@ android_hal_sources = files([
     'camera3_hal.cpp',
     'camera_capabilities.cpp',
     'camera_device.cpp',
+    'camera_flash.cpp',
     'camera_hal_config.cpp',
     'camera_hal_manager.cpp',
     'camera_metadata.cpp',

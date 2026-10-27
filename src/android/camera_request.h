@@ -79,6 +79,11 @@ public:
 	bool complete_ = false;
 	Status status_ = Status::Success;
 
+	/* Flash: AE and flash states to report, and whether the capture fired it */
+	uint8_t aeState_ = 0;
+	uint8_t flashState_ = 0;
+	bool flashCapture_ = false;
+
 private:
 	LIBCAMERA_DISABLE_COPY(Camera3RequestDescriptor)
 };
