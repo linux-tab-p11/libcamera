@@ -27,10 +27,35 @@ public:
 		     DebayerParams *params) override;
 
 private:
+	/* Gains of the R, Gr, Gb and B channels */
+	using Tables = std::array<std::vector<float>, 4>;
+
+	/* Tables for a range of colour temperatures */
+	struct Set {
+		unsigned int ctMin;
+		unsigned int ctMax;
+		Tables gains;
+	};
+
+	/* Sets for a range of analogue gains */
+	struct Level {
+		float gainMin;
+		float gainMax;
+		std::vector<Set> sets;
+	};
+
+	int parseTables(const ValueNode &node, float strength, Tables &tables) const;
+	int parseLevel(const ValueNode &node, float strength, Level &level) const;
+	void interpolateCt(const Level &level, unsigned int ct, Tables &out) const;
+
 	unsigned int gridWidth_;
 	unsigned int gridHeight_;
-	/* R, Gr, Gb, B */
-	std::array<std::vector<float>, 4> gains_;
+	std::vector<Level> levels_;
+
+	Tables current_;
+	unsigned int lastCt_ = 0;
+	float lastGain_ = 0.0f;
+	bool valid_ = false;
 };
 
 } /* namespace ipa::soft::algorithms */
