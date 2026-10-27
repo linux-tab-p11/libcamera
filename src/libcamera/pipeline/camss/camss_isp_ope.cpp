@@ -7,6 +7,8 @@
 
 #include "camss_isp_ope.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string.h>
 
 #include <libcamera/base/log.h>
@@ -638,25 +640,36 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 	awbGains->b_add = 0;
 
 	/*
-	 * a[] contains green input contributions to GBR output
-	 * b[] contains blue input contributions to GBR output
-	 * c[] contains red input contributions to GBR output
-	 * k[] contains offset for GBR output
+	 * Colour correction matrix, applied by the OPE after the white balance
+	 * and the demosaic as the CPU debayer does. The combined matrix is
+	 * [output][input] in R, G, B order; the OPE orders both as G, B, R:
+	 * a[] are the G input coefficients, b[] the B ones, c[] the R ones,
+	 * and index 0, 1, 2 of each are the G, B, R outputs.
 	 */
-	auto colorCorrect = params.block<ipa::camss::CamssBlocks::ColorCorrect>();
-	colorCorrect->qfactor = 1; /* Select 12sQ8 format for matrix values */
-	colorCorrect->a[0] = std::clamp(debayerParams.combinedMatrix[1][1], -8.0f, 7.9f) * 256;
-	colorCorrect->a[1] = std::clamp(debayerParams.combinedMatrix[2][1], -8.0f, 7.9f) * 256;
-	colorCorrect->a[2] = std::clamp(debayerParams.combinedMatrix[0][1], -8.0f, 7.9f) * 256;
-	colorCorrect->b[0] = std::clamp(debayerParams.combinedMatrix[1][2], -8.0f, 7.9f) * 256;
-	colorCorrect->b[1] = std::clamp(debayerParams.combinedMatrix[2][2], -8.0f, 7.9f) * 256;
-	colorCorrect->b[2] = std::clamp(debayerParams.combinedMatrix[0][2], -8.0f, 7.9f) * 256;
-	colorCorrect->c[0] = std::clamp(debayerParams.combinedMatrix[1][0], -8.0f, 7.9f) * 256;
-	colorCorrect->c[1] = std::clamp(debayerParams.combinedMatrix[2][0], -8.0f, 7.9f) * 256;
-	colorCorrect->c[2] = std::clamp(debayerParams.combinedMatrix[0][0], -8.0f, 7.9f) * 256;
-	colorCorrect->k[0] = 0;
-	colorCorrect->k[1] = 0;
-	colorCorrect->k[2] = 0;
+	auto ccm = params.block<ipa::camss::CamssBlocks::ColorCorrect>();
+	const Matrix<float, 3, 3> &m = debayerParams.combinedMatrix;
+	float maxCoeff = 0.0f;
+	for (unsigned int i = 0; i < 3; i++)
+		for (unsigned int j = 0; j < 3; j++)
+			maxCoeff = std::max(maxCoeff, std::abs(m[i][j]));
+	/* 12 bit signed coefficients: Q10 up to 2.0, then Q9, Q8, Q7 */
+	unsigned int q = 10;
+	while (q > 7 && maxCoeff >= static_cast<float>(1 << (11 - q)))
+		q--;
+	auto coeff = [q](float v) {
+		return static_cast<int16_t>(std::clamp<long>(std::lround(v * (1 << q)),
+							    -2048, 2047));
+	};
+	static constexpr unsigned int R = 0, G = 1, B = 2;
+	static constexpr unsigned int opeOut[3] = { G, B, R };
+	for (unsigned int o = 0; o < 3; o++) {
+		ccm->a[o] = coeff(m[opeOut[o]][G]);
+		ccm->b[o] = coeff(m[opeOut[o]][B]);
+		ccm->c[o] = coeff(m[opeOut[o]][R]);
+		ccm->k[o] = 0;
+	}
+	/* qfactor 0 is Q7, 3 is Q10 */
+	ccm->qfactor = q - 7;
 
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
