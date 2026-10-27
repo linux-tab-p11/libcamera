@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <queue>
@@ -27,6 +28,7 @@
 #include <libcamera/stream.h>
 
 #include "camera_capabilities.h"
+#include "camera_flash.h"
 #include "camera_metadata.h"
 #include "camera_stream.h"
 #include "hal_framebuffer.h"
@@ -57,6 +59,8 @@ public:
 	const std::string &model() const { return model_; }
 	int facing() const { return facing_; }
 	int orientation() const { return orientation_; }
+	CameraFlash *flash() const { return flash_.get(); }
+	bool isOpen() const { return open_; }
 	unsigned int maxJpegBufferSize() const;
 
 	void setCallbacks(const camera3_callback_ops_t *callbacks);
@@ -101,6 +105,9 @@ private:
 			     Camera3RequestDescriptor::Status status);
 	std::unique_ptr<CameraMetadata> getResultMetadata(
 		const Camera3RequestDescriptor &descriptor) const;
+	void processFlash(Camera3RequestDescriptor *descriptor);
+	void flashRequestComplete(Camera3RequestDescriptor *descriptor);
+	void setFlash(bool on) LIBCAMERA_TSA_REQUIRES(flashMutex_);
 
 	unsigned int id_;
 	camera3_device_t camera3Device_;
@@ -128,4 +135,19 @@ private:
 	int orientation_;
 
 	CameraMetadata lastSettings_;
+
+	std::unique_ptr<CameraFlash> flash_;
+	std::atomic<bool> open_ = false;
+
+	libcamera::Mutex flashMutex_;
+	/* The scene needs the flash (from the gain of the last frames) */
+	bool dark_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = false;
+	/* The LED is on for a precapture sequence, until the still capture */
+	bool preflash_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = false;
+	unsigned int precaptureLeft_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
+	unsigned int preflashIdle_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
+	bool torch_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = false;
+	unsigned int pendingFlashCaptures_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
+	/* Frames still lit by the LED after it goes off */
+	unsigned int flashCooldown_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
 };
