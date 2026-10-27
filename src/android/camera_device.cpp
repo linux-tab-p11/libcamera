@@ -688,6 +688,12 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 		Camera3StreamConfig streamConfig;
 		streamConfig.config.size = size;
 		streamConfig.config.pixelFormat = capabilities_.yuvSourceFormat();
+		/*
+		 * The internal buffers return to the pool after the copy or
+		 * the encoding, asynchronously: have some more than Android
+		 * may queue (see CameraStream::configure()).
+		 */
+		streamConfig.config.bufferCount = 8;
 		for (camera3_stream_t *s : convertedStreams)
 			streamConfig.streams.push_back(
 				{ s, streamConfig.streams.empty()
@@ -1176,6 +1182,10 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
 		 * for this stream.
 		 */
 		FrameBuffer *frameBuffer = cameraStream->getBuffer();
+		if (!frameBuffer) {
+			LOG(HAL, Error) << "Failed to create frame buffer";
+			return -ENOMEM;
+		}
 		buffer.internalBuffer = frameBuffer;
 
 		descriptor->request_->addBuffer(sourceStream->stream(),
