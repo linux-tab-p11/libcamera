@@ -12,13 +12,19 @@
 
 #pragma once
 
+#include <map>
 #include <memory>
 #include <queue>
 #include <vector>
 
+#include <libcamera/geometry.h>
+#include <libcamera/transform.h>
+
 #include <libcamera/base/signal.h>
 
+#include "libcamera/internal/bayer_format.h"
 #include "libcamera/internal/device_enumerator.h"
+#include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/pipeline_handler.h"
 #include "libcamera/internal/v4l2_subdevice.h"
 #include "libcamera/internal/v4l2_videodevice.h"
@@ -27,6 +33,7 @@ namespace libcamera {
 
 class CameraSensor;
 class CamssIsp;
+struct DebayerParams;
 class FrameBuffer;
 class MediaDevice;
 class PixelFormat;
@@ -61,6 +68,7 @@ public:
 	/* ISP parameters node of the VFE, when the pixel path is in use */
 	V4L2VideoDevice *params() { return params_.get(); }
 	bool pixelPath() const { return pixelPath_; }
+	void updateParams(const DebayerParams &params);
 
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
@@ -100,11 +108,25 @@ private:
 	Size outputSize(const Size &sensorSize) const;
 	int tryFormat(const V4L2SubdeviceFormat &sensorFormat, StreamConfiguration &cfg) const;
 	void freeBuffers();
+	int startParams();
+	void stopParams();
+	void paramsBufferReady(FrameBuffer *buffer);
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
 	std::unique_ptr<V4L2VideoDevice> params_;
 	bool pixelPath_ = false;
+
+	/* ISP parameters of the VFE */
+	static constexpr unsigned int kParamsBufferCount = 4;
+	std::vector<std::unique_ptr<FrameBuffer>> paramsBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> paramsMaps_;
+	std::queue<FrameBuffer *> freeParamsBuffers_;
+	std::vector<uint16_t> lastLsc_;
+	Transform transform_ = Transform::Identity;
+	BayerFormat::Order bayerOrder_ = BayerFormat::RGGB;
+	Rectangle analogCrop_;
+	Size activeArea_;
 	std::array<linkInfo, LinkCount> links_;
 	CamssIsp *isp_;
 

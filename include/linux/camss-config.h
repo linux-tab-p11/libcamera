@@ -24,6 +24,8 @@ enum camss_params_block_type {
 	CAMSS_PARAMS_WB_GAIN = 1,
 	CAMSS_PARAMS_CHROMA_ENHAN = 2,
 	CAMSS_PARAMS_COLOR_CORRECT = 3,
+	CAMSS_PARAMS_GAMMA = 4,
+	CAMSS_PARAMS_LSC = 5,
 	CAMSS_PARAMS_MAX,
 };
 
@@ -152,6 +154,44 @@ struct camss_params_color_correct {
 	__u16 qfactor;
 	__u16 _pad[3];
 } __attribute__((aligned(8)));
+
+/* Lens shading mesh: nodes per row and per column */
+#define CAMSS_LSC_MESH_WIDTH	17
+#define CAMSS_LSC_MESH_HEIGHT	13
+#define CAMSS_LSC_MESH_SIZE	(CAMSS_LSC_MESH_WIDTH * CAMSS_LSC_MESH_HEIGHT)
+
+/**
+ * struct camss_params_lsc - lens shading correction
+ *
+ * Implements the CLC_LENS_ROLL_OFF module of the TFE, in the Bayer domain
+ * before the output to memory. Each pixel is multiplied by a gain
+ * interpolated from a mesh of 17x13 nodes per Bayer channel: the mesh spans
+ * the whole image entering the TFE, nodes on its edges and corners. The
+ * driver computes the geometry of the interpolation from the size of the
+ * image.
+ *
+ * The channels are positional: @gain[0] applies to the top-left pixel of each
+ * 2x2 Bayer cell, @gain[1] to the top-right, @gain[2] to the bottom-left and
+ * @gain[3] to the bottom-right one. For a GRBG sensor that is Gr, R, B, Gb.
+ *
+ * The black level is subtracted before applying the gain and added back
+ * after it, so that it isn't amplified.
+ *
+ * @header:      block header; @header.type = CAMSS_PARAMS_LSC
+ * @black_level: black level, normalised to full input scale (65535 = 1.0)
+ * @_pad:        padding for 64-bit alignment, must be zero
+ * @gain:        mesh gains per channel, row by row (13uQ10, 1024 = 1.0,
+ *               up to 7.999)
+ */
+struct camss_params_lsc {
+	struct v4l2_isp_params_block_header header;
+	__u16 black_level;
+	__u16 _pad[3];
+	__u16 gain[4][CAMSS_LSC_MESH_SIZE];
+} __attribute__((aligned(8)));
+
+#define CAMSS_PARAMS_TFE_MAX_PAYLOAD		\
+	sizeof(struct camss_params_lsc)
 
 #define CAMSS_PARAMS_MAX_PAYLOAD		\
 	(sizeof(struct camss_params_wb_gain)	+\
