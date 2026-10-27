@@ -49,6 +49,7 @@ private:
 	float rescanRatio_;
 	unsigned int rescanFrames_;
 	float sceneChange_;
+	int32_t fallbackPosition_;
 
 	controls::AfModeEnum mode_;
 	State state_;
