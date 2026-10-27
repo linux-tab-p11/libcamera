@@ -8,6 +8,8 @@
 #include "camera_stream.h"
 
 #include <errno.h>
+
+#include <chrono>
 #include <poll.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -387,6 +389,9 @@ void CameraStream::PostProcessorWorker::queueRequest(Camera3RequestDescriptor::S
 void CameraStream::PostProcessorWorker::run()
 {
 	MutexLocker locker(mutex_);
+	/* Time spent per frame, logged every 30 frames */
+	unsigned int frames = 0;
+	double syncMs = 0, processMs = 0;
 
 	while (1) {
 		cv_.wait(locker, [&]() LIBCAMERA_TSA_REQUIRES(mutex_) {
@@ -401,10 +406,24 @@ void CameraStream::PostProcessorWorker::run()
 		locker.unlock();
 
 		{
+			using clock = std::chrono::steady_clock;
+			auto t0 = clock::now();
 			/* The source is read by the CPU: sync its cache */
 			DmaSyncer sync(streamBuffer->srcBuffer->planes()[0].fd,
 				       DmaSyncer::SyncType::Read);
+			auto t1 = clock::now();
 			postProcessor_->process(streamBuffer);
+			auto t2 = clock::now();
+			syncMs += std::chrono::duration<double, std::milli>(t1 - t0).count();
+			processMs += std::chrono::duration<double, std::milli>(t2 - t1).count();
+			if (++frames == 30) {
+				LOG(HAL, Info) << "Post-processing " << postProcessor_
+					       << ": sync " << syncMs / frames
+					       << " ms, process " << processMs / frames
+					       << " ms per frame";
+				frames = 0;
+				syncMs = processMs = 0;
+			}
 		}
 
 		locker.lock();
