@@ -8,6 +8,8 @@
 #include "post_processor_yuv.h"
 
 #include <algorithm>
+#include <cstring>
+#include <vector>
 #include <chrono>
 
 #include <libyuv/convert_from_argb.h>
@@ -133,6 +135,22 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
 	}
 
 	auto t2 = clock::now();
+	/* DEBUG: read the source and write the destination separately */
+	static thread_local std::vector<uint8_t> tmp;
+	static thread_local double tRead = 0, tWrite = 0;
+	{
+		size_t len = sourceMapped.planes()[0].size();
+		tmp.resize(len);
+		auto a = clock::now();
+		memcpy(tmp.data(), sourceMapped.planes()[0].data(), len);
+		auto b = clock::now();
+		size_t dlen = std::min<size_t>(len, destination->plane(0).size());
+		memcpy(destination->plane(0).data(), tmp.data(), dlen);
+		auto c = clock::now();
+		tRead += std::chrono::duration<double, std::milli>(b - a).count();
+		tWrite += std::chrono::duration<double, std::milli>(c - b).count();
+	}
+	t2 = clock::now();
 	int ret;
 	if (sourceFormat_ == formats::NV12)
 		ret = libyuv::NV12Scale(sourceMapped.planes()[0].data() +
@@ -160,9 +178,10 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
 		LOG(YUV, Info) << "map dst " << tDst / n << " ms, map src " << tSrc / n
 			       << " ms, scale " << tScale / n << " ms ("
 			       << crop_ << " -> " << destinationSize_ << ", dst stride "
-			       << destination->stride(0) << ")";
+			       << destination->stride(0) << "), memcpy read " << tRead / n
+			       << " ms, write " << tWrite / n << " ms";
 		n = 0;
-		tDst = tSrc = tScale = 0;
+		tDst = tSrc = tScale = tRead = tWrite = 0;
 	}
 	if (ret) {
 		LOG(YUV, Error) << "Failed YUV processing: " << ret;
