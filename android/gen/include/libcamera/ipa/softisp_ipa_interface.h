@@ -47,8 +47,8 @@ enum class _SoftCmd {
 
 enum class _SoftEventCmd {
 	SetSensorControls = 1,
-	SetLensControls = 2,
-	SetIspParams = 3,
+	ParamsComputed = 2,
+	SetLensControls = 3,
 	MetadataReady = 4,
 };
 
@@ -119,9 +119,9 @@ public:
 
 	Signal<const ControlList &> setSensorControls;
 
-	Signal<const ControlList &> setLensControls;
+	Signal<uint32_t> paramsComputed;
 
-	Signal<> paramsComputed;
+	Signal<const ControlList &> setLensControls;
 
 	Signal<uint32_t, const ControlList &> metadataReady;
 };

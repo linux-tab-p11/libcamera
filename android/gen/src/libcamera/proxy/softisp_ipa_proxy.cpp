@@ -60,8 +60,8 @@ IPAProxySoftThreaded::IPAProxySoftThreaded(IPAModule *ipam, const CameraManager 
 
 
 	ipa_->setSensorControls.connect(this, &IPAProxySoftThreaded::setSensorControlsHandler);
-	ipa_->setLensControls.connect(this, &IPAProxySoftThreaded::setLensControlsHandler);
 	ipa_->paramsComputed.connect(this, &IPAProxySoftThreaded::paramsComputedHandler);
+	ipa_->setLensControls.connect(this, &IPAProxySoftThreaded::setLensControlsHandler);
 	ipa_->metadataReady.connect(this, &IPAProxySoftThreaded::metadataReadyHandler);
 
 	valid_ = true;
@@ -152,17 +152,18 @@ void IPAProxySoftThreaded::setSensorControlsHandler(
 	setSensorControls.emit(sensorControls);
 }
 
+void IPAProxySoftThreaded::paramsComputedHandler(
+	const uint32_t frame)
+{
+	ASSERT(state_ != ProxyStopped);
+	paramsComputed.emit(frame);
+}
+
 void IPAProxySoftThreaded::setLensControlsHandler(
 	const ControlList &lensControls)
 {
 	ASSERT(state_ != ProxyStopped);
 	setLensControls.emit(lensControls);
-}
-
-void IPAProxySoftThreaded::paramsComputedHandler()
-{
-	ASSERT(state_ != ProxyStopped);
-	paramsComputed.emit();
 }
 
 void IPAProxySoftThreaded::metadataReadyHandler(
@@ -468,12 +469,12 @@ void IPAProxySoftIsolated::recvMessage(const IPCMessage &data)
 		setSensorControlsHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
-	case _SoftEventCmd::SetLensControls: {
-		setLensControlsHandler(data.data().cbegin(), dataSize, data.fds());
+	case _SoftEventCmd::ParamsComputed: {
+		paramsComputedHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
-	case _SoftEventCmd::SetIspParams: {
-		paramsComputedHandler(data.data().cbegin(), dataSize, data.fds());
+	case _SoftEventCmd::SetLensControls: {
+		setLensControlsHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
 	case _SoftEventCmd::MetadataReady: {
@@ -505,6 +506,24 @@ void IPAProxySoftIsolated::setSensorControlsHandler(
 	setSensorControls.emit(sensorControls);
 }
 
+void IPAProxySoftIsolated::paramsComputedHandler(
+	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
+	[[maybe_unused]] size_t dataSize,
+	[[maybe_unused]] const std::vector<SharedFD> &fds)
+{
+
+
+	const size_t frameStart = 0;
+
+
+	uint32_t frame =
+        IPADataSerializer<uint32_t>::deserialize(
+        	data + frameStart,
+        	data + dataSize);
+
+	paramsComputed.emit(frame);
+}
+
 void IPAProxySoftIsolated::setLensControlsHandler(
 	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
 	[[maybe_unused]] size_t dataSize,
@@ -522,18 +541,6 @@ void IPAProxySoftIsolated::setLensControlsHandler(
         	&controlSerializer_);
 
 	setLensControls.emit(lensControls);
-}
-
-void IPAProxySoftIsolated::paramsComputedHandler(
-	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
-	[[maybe_unused]] size_t dataSize,
-	[[maybe_unused]] const std::vector<SharedFD> &fds)
-{
-
-
-
-
-	paramsComputed.emit();
 }
 
 void IPAProxySoftIsolated::metadataReadyHandler(

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: CC0-1.0
 //
 // libcamera for the vendor partition of the TB-J606L (LineageOS on the
-// mainline kernel): the simple pipeline with the software ISP (CPU debayer)
-// and its IPA, and the Android camera3 HAL with AOSP's gralloc.
+// mainline kernel): the camss pipeline with the camera OPE (hardware ISP), or
+// the software ISP as a fallback, the softisp IPA, and the Android camera3 HAL
+// with AOSP's gralloc. No simple pipeline: it would claim the camss cameras.
 //
 // meson is not used: the generated sources are in android/gen (refresh them
 // with android/regen.sh) and the configuration is android/config.h. Module
@@ -122,7 +123,13 @@ cc_library_shared {
         "src/libcamera/media_object.cpp",
         "src/libcamera/media_pipeline.cpp",
         "src/libcamera/orientation.cpp",
-        "src/libcamera/pipeline/simple/simple.cpp",
+        "src/libcamera/pipeline/camss/camss.cpp",
+        "src/libcamera/pipeline/camss/camss_csi.cpp",
+        "src/libcamera/pipeline/camss/camss_frames.cpp",
+        "src/libcamera/pipeline/camss/camss_isp.cpp",
+        "src/libcamera/pipeline/camss/camss_isp_ope.cpp",
+        "src/libcamera/pipeline/camss/camss_isp_soft.cpp",
+        "src/libcamera/pipeline/camss/camss_util.cpp",
         "src/libcamera/pipeline_handler.cpp",
         "src/libcamera/pixel_format.cpp",
         "src/libcamera/process.cpp",
@@ -150,6 +157,8 @@ cc_library_shared {
         "src/libcamera/value_node.cpp",
         "src/libcamera/vector.cpp",
         "src/libcamera/yaml_parser.cpp",
+        /* The camss OPE builds its parameter buffers with it */
+        "src/ipa/libipa/v4l2_params.cpp",
         "android/gen/src/libcamera/control_ids.cpp",
         "android/gen/src/libcamera/property_ids.cpp",
         "android/gen/src/libcamera/version.cpp",
@@ -197,7 +206,7 @@ cc_library_static {
     ],
 }
 
-// IPA module of the software ISP, loaded from /vendor/lib64/libcamera/ipa
+// IPA module of the software ISP and of the OPE, loaded from /vendor/lib64/libcamera/ipa
 cc_library_shared {
     name: "ipa_softisp_j606l",
     stem: "ipa_softisp",
@@ -205,21 +214,21 @@ cc_library_shared {
     relative_install_path: "libcamera/ipa",
     local_include_dirs: [
         "src/ipa",
-        "src/ipa/simple",
+        "src/ipa/softisp",
         "android/gen/include/libcamera",
         "android/gen/include/libcamera/ipa",
     ],
     srcs: [
-        "src/ipa/simple/algorithms/adjust.cpp",
-        "src/ipa/simple/algorithms/af.cpp",
-        "src/ipa/simple/algorithms/agc.cpp",
-        "src/ipa/simple/algorithms/awb.cpp",
-        "src/ipa/simple/algorithms/blc.cpp",
-        "src/ipa/simple/algorithms/ccm.cpp",
-        "src/ipa/simple/algorithms/lsc.cpp",
-        "src/ipa/simple/algorithms/pdpixels.cpp",
-        "src/ipa/simple/ipa_context.cpp",
-        "src/ipa/simple/softisp.cpp",
+        "src/ipa/softisp/algorithms/adjust.cpp",
+        "src/ipa/softisp/algorithms/af.cpp",
+        "src/ipa/softisp/algorithms/agc.cpp",
+        "src/ipa/softisp/algorithms/awb.cpp",
+        "src/ipa/softisp/algorithms/blc.cpp",
+        "src/ipa/softisp/algorithms/ccm.cpp",
+        "src/ipa/softisp/algorithms/lsc.cpp",
+        "src/ipa/softisp/algorithms/pdpixels.cpp",
+        "src/ipa/softisp/ipa_context.cpp",
+        "src/ipa/softisp/softisp.cpp",
     ],
     static_libs: ["libipa_j606l"],
     shared_libs: [

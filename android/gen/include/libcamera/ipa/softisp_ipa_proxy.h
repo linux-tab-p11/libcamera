@@ -34,6 +34,8 @@ class IPAProxySoftIsolated;
 class IPAProxySoftIsp : public IPAProxy, public IPASoftIspInterface, public Object
 {
 public:
+	static constexpr const char *name() { return "soft"; };
+
 	using Threaded = IPAProxySoftThreaded;
 	using Isolated = IPAProxySoftIsolated;
 
@@ -82,10 +84,11 @@ private:
         void setSensorControlsHandler(
         	const ControlList &sensorControls);
 
+        void paramsComputedHandler(
+        	const uint32_t frame);
+
         void setLensControlsHandler(
         	const ControlList &lensControls);
-
-        void paramsComputedHandler();
 
         void metadataReadyHandler(
         	const uint32_t frame,
@@ -188,12 +191,12 @@ private:
 		size_t dataSize,
 		const std::vector<SharedFD> &fds);
 
-	void setLensControlsHandler(
+	void paramsComputedHandler(
 		std::vector<uint8_t>::const_iterator data,
 		size_t dataSize,
 		const std::vector<SharedFD> &fds);
 
-	void paramsComputedHandler(
+	void setLensControlsHandler(
 		std::vector<uint8_t>::const_iterator data,
 		size_t dataSize,
 		const std::vector<SharedFD> &fds);
