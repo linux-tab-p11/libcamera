@@ -7,7 +7,7 @@ option('android',
 
 option('android_platform',
         type : 'combo',
-        choices : ['cros', 'generic'],
+        choices : ['aosp', 'cros', 'generic'],
         value : 'generic',
         description : 'Select the Android platform to compile for')
 

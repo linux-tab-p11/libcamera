@@ -12,6 +12,11 @@ if platform == 'generic'
     else
         android_hal_sources += files(['libhardware_stub.c'])
     endif
+elif platform == 'aosp'
+    # AOSP's gralloc through libui: AIDL allocator, mapper plane layouts
+    android_hal_sources += files(['aosp_camera_buffer.cpp',
+                                  'aosp_frame_buffer_allocator.cpp'])
+    android_deps += [dependency('ui')]
 elif platform == 'cros'
     android_hal_sources += files(['cros_camera_buffer.cpp',
                                   'cros_frame_buffer_allocator.cpp'])
