@@ -7,6 +7,9 @@
 
 #include "thumbnailer.h"
 
+#include <libyuv/convert_from_argb.h>
+#include <libyuv/scale_argb.h>
+
 #include <libcamera/base/log.h>
 
 #include <libcamera/formats.h>
@@ -27,7 +30,9 @@ void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat)
 	sourceSize_ = sourceSize;
 	pixelFormat_ = pixelFormat;
 
-	if (pixelFormat_ != formats::NV12) {
+	rgb_ = pixelFormat_ == formats::XBGR8888 ||
+	       pixelFormat_ == formats::ABGR8888;
+	if (pixelFormat_ != formats::NV12 && !rgb_) {
 		LOG(Thumbnailer, Error)
 			<< "Failed to configure: Pixel Format "
 			<< pixelFormat_ << " unsupported.";
@@ -35,6 +40,36 @@ void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat)
 	}
 
 	valid_ = true;
+}
+
+/* RGB of the software ISP: scale with libyuv, then convert to NV12 */
+void Thumbnailer::createThumbnailRgb(const MappedFrameBuffer &frame,
+				     const Size &targetSize,
+				     std::vector<unsigned char> *destination)
+{
+	const unsigned int sw = sourceSize_.width;
+	const unsigned int sh = sourceSize_.height;
+	const unsigned int tw = targetSize.width;
+	const unsigned int th = targetSize.height;
+	const Span<uint8_t> plane = frame.planes()[0];
+	const unsigned int stride = plane.size() / sh;
+
+	if (frame.planes().size() != 1 || stride < sw * 4) {
+		LOG(Thumbnailer, Error) << "Invalid RGB source buffer";
+		return;
+	}
+
+	std::vector<uint8_t> scaled(tw * th * 4);
+	if (libyuv::ARGBScale(plane.data(), stride, sw, sh,
+			      scaled.data(), tw * 4, tw, th,
+			      libyuv::FilterMode::kFilterBilinear))
+		return;
+
+	destination->resize(tw * th + tw * th / 2);
+	unsigned char *dst = destination->data();
+	if (libyuv::ABGRToNV12(scaled.data(), tw * 4, dst, tw, dst + tw * th, tw,
+			       tw, th))
+		destination->clear();
 }
 
 void Thumbnailer::createThumbnail(const FrameBuffer &source,
@@ -51,6 +86,11 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
 
 	if (!valid_) {
 		LOG(Thumbnailer, Error) << "Config is unconfigured or invalid.";
+		return;
+	}
+
+	if (rgb_) {
+		createThumbnailRgb(frame, targetSize, destination);
 		return;
 	}
 
