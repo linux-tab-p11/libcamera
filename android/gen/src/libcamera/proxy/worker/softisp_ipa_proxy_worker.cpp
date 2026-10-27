@@ -322,8 +322,8 @@ ipa_->processStats(frame, bufferId, sensorControls);
 		}
 
 		ipa_->setSensorControls.connect(this, &IPAProxySoftWorker::setSensorControls);
-		ipa_->setLensControls.connect(this, &IPAProxySoftWorker::setLensControls);
 		ipa_->paramsComputed.connect(this, &IPAProxySoftWorker::paramsComputed);
+		ipa_->setLensControls.connect(this, &IPAProxySoftWorker::setLensControls);
 		ipa_->metadataReady.connect(this, &IPAProxySoftWorker::metadataReady);
 		return 0;
 	}
@@ -367,6 +367,29 @@ private:
 		LOG(IPAProxySoftWorker, Debug) << "setSensorControls done";
 	}
 
+        void paramsComputed(
+        	const uint32_t frame)
+	{
+		IPCMessage::Header header = {
+			static_cast<uint32_t>(_SoftEventCmd::ParamsComputed),
+			0
+		};
+		IPCMessage _message(header);
+
+		
+	std::vector<uint8_t> frameBuf;
+	std::tie(frameBuf, std::ignore) =
+		IPADataSerializer<uint32_t>::serialize(frame);
+	_message.data().insert(_message.data().end(), frameBuf.begin(), frameBuf.end());
+
+		int _ret = socket_.send(_message.payload());
+		if (_ret < 0)
+			LOG(IPAProxySoftWorker, Error)
+				<< "Sending event paramsComputed() failed: " << _ret;
+
+		LOG(IPAProxySoftWorker, Debug) << "paramsComputed done";
+	}
+
         void setLensControls(
         	const ControlList &lensControls)
 	{
@@ -388,24 +411,6 @@ private:
 				<< "Sending event setLensControls() failed: " << _ret;
 
 		LOG(IPAProxySoftWorker, Debug) << "setLensControls done";
-	}
-
-        void paramsComputed()
-	{
-		IPCMessage::Header header = {
-			static_cast<uint32_t>(_SoftEventCmd::SetIspParams),
-			0
-		};
-		IPCMessage _message(header);
-
-		
-
-		int _ret = socket_.send(_message.payload());
-		if (_ret < 0)
-			LOG(IPAProxySoftWorker, Error)
-				<< "Sending event paramsComputed() failed: " << _ret;
-
-		LOG(IPAProxySoftWorker, Debug) << "paramsComputed done";
 	}
 
         void metadataReady(
