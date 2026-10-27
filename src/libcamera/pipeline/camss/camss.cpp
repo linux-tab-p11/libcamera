@@ -567,6 +567,8 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 		data->isp_->setLensControls.connect(data.get(), &CamssCameraData::setLensControls);
 
 		data->csi_->setIsp(data->isp_.get());
+		data->isp_->paramsReady.connect(data->csi_.get(),
+						&CamssCsiCamera::updateParams);
 
 		/* Create and register the Camera instance. */
 		std::set<Stream *> streams = {
