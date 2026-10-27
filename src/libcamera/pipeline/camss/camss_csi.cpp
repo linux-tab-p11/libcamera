@@ -13,9 +13,12 @@
 #include "camss_csi.h"
 
 #include <cmath>
+#include <string.h>
 #include <limits>
 
 #include <linux/media-bus-format.h>
+
+#include <libcamera/base/utils.h>
 
 #include <libcamera/formats.h>
 #include <libcamera/geometry.h>
@@ -216,13 +219,25 @@ V4L2SubdeviceFormat CamssCsiCamera::getSensorFormat(Size size,
 	return sensorFormat;
 }
 
+/*
+ * The pixel path writes lines in multiples of 16 pixels: the VFE crops the
+ * image to that, centred (with an even offset, which keeps the Bayer order).
+ */
+Size CamssCsiCamera::outputSize(const Size &sensorSize) const
+{
+	if (!pixelPath_)
+		return sensorSize;
+
+	return { sensorSize.width & ~15U, sensorSize.height };
+}
+
 int CamssCsiCamera::tryFormat(const V4L2SubdeviceFormat &sensorFormat,
 			      StreamConfiguration &cfg) const
 {
 	/* Try format to get stride and framesize */
 	V4L2DeviceFormat format;
 	format.fourcc = mbusCodeToV4L2PixelFormat(sensorFormat.code);
-	format.size = sensorFormat.size;
+	format.size = outputSize(sensorFormat.size);
 	format.planesCount = 1;
 
 	int ret = output_->tryFormat(&format);
@@ -323,7 +338,7 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 	}
 
 	outputFormat.fourcc = mbusCodeToV4L2PixelFormat(sensorFormat.code);
-	outputFormat.size = sensorFormat.size;
+	outputFormat.size = outputSize(sensorFormat.size);
 	outputFormat.planesCount = 1;
 
 	/* This updates outputFormat with the actual established format */
@@ -483,8 +498,22 @@ CamssCsi::Cameras CamssCsi::match(PipelineHandler *pipe, DeviceEnumerator *enume
 
 	getEntities(phys_, "msm_csiphy%d", kMaxCsiPhys);
 	getEntities(csids_, "msm_csid%d", kMaxCsiDecoders);
-	/* Only RDI0 is used for now */
-	getEntities(vfes_, "msm_vfe%d_rdi0", kMaxVfes);
+
+	/*
+	 * Use the pixel path of the VFEs that have one: unlike the raw dump
+	 * interfaces (RDI) it goes through the Bayer processing of the VFE,
+	 * lens shading for instance. LIBCAMERA_CAMSS_RDI=1 forces RDI0.
+	 */
+	const char *forceRdi = utils::secure_getenv("LIBCAMERA_CAMSS_RDI");
+	bool usePix = !forceRdi || !strcmp(forceRdi, "0");
+	for (unsigned int i = 0; i < kMaxVfes; i++) {
+		std::string base = "msm_vfe" + std::to_string(i);
+		MediaEntity *ent = usePix ? camssMediaDev_->getEntityByName(base + "_pix") : nullptr;
+		if (!ent)
+			ent = camssMediaDev_->getEntityByName(base + "_rdi0");
+		if (ent)
+			vfes_.push_back(ent);
+	}
 
 	LOG(Camss, Info) << "Found "
 			 << phys_.size() << " CSI phy(s) "
@@ -543,7 +572,20 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 			link.sinkSubdev = std::make_unique<V4L2Subdevice>(csid);
 			break;
 		case CamssCsiCamera::CsidVfeLink:
-			link.link = camssMediaDev_->link(csid, 1, vfe, 0);
+			/* The CSID source pad that feeds this VFE interface */
+			link.link = nullptr;
+			for (MediaPad *pad : csid->pads()) {
+				for (MediaLink *l : pad->links()) {
+					if (l->source() == pad &&
+					    l->sink()->entity() == vfe &&
+					    l->sink()->index() == 0) {
+						link.link = l;
+						break;
+					}
+				}
+				if (link.link)
+					break;
+			}
 			link.sinkSubdev = std::make_unique<V4L2Subdevice>(vfe);
 			break;
 		}
@@ -568,6 +610,20 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 	ret = cam->output_->open();
 	if (ret)
 		return nullptr;
+
+	/* msm_vfeN_pix: the pixel path, which may have an ISP parameters node */
+	const std::string &vfeName = vfe->name();
+	if (vfeName.size() > 4 && vfeName.compare(vfeName.size() - 4, 4, "_pix") == 0) {
+		cam->pixelPath_ = true;
+
+		std::string paramsName = vfeName.substr(0, vfeName.size() - 4) + "_params";
+		MediaEntity *paramsEnt = camssMediaDev_->getEntityByName(paramsName);
+		if (paramsEnt) {
+			cam->params_ = std::make_unique<V4L2VideoDevice>(paramsEnt);
+			if (cam->params_->open())
+				cam->params_.reset();
+		}
+	}
 
 	LOG(Camss, Info)
 		<< "Sensor " << cam->sensor_->entity()->name()
