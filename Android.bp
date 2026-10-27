@@ -224,6 +224,7 @@ cc_library_shared {
         "src/ipa/softisp/algorithms/agc.cpp",
         "src/ipa/softisp/algorithms/awb.cpp",
         "src/ipa/softisp/algorithms/blc.cpp",
+        "src/ipa/softisp/algorithms/bpcabf.cpp",
         "src/ipa/softisp/algorithms/ccm.cpp",
         "src/ipa/softisp/algorithms/lsc.cpp",
         "src/ipa/softisp/algorithms/pdpixels.cpp",
