@@ -15,6 +15,8 @@
 
 #include <libcamera/formats.h>
 
+#include "libcamera/internal/formats.h"
+
 #include "jpeg/post_processor_jpeg.h"
 #include "yuv/post_processor_yuv.h"
 
@@ -69,6 +71,7 @@ CameraStream::~CameraStream()
 	 * are released while the allocator is still valid.
 	 */
 	allocatedBuffers_.clear();
+	cameraBuffers_.clear();
 	cameraAllocator_.reset();
 	allocator_.reset();
 }
@@ -136,19 +139,29 @@ int CameraStream::configure()
 	mutex_ = std::make_unique<Mutex>();
 
 	/*
-	 * Internal NV12 frames come from the camera's own buffers: gralloc's
+	 * Internal NV12 frames go to buffers in the camera's layout: gralloc's
 	 * NV12 layout may not be one the camera can write (see
-	 * CameraCapabilities). The Mapped streams take theirs from here too.
+	 * CameraCapabilities), and the buffers the camera exports are not
+	 * cached (slow CPU copies). The Mapped streams take theirs from here.
 	 */
 	if (type_ == Type::Internal && configuration().pixelFormat == formats::NV12) {
-		cameraAllocator_ = std::make_unique<FrameBufferAllocator>(cameraDevice_->camera());
-		int ret = cameraAllocator_->allocate(stream());
+		cameraAllocator_ = std::make_unique<DmaBufAllocator>(
+			DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap);
+		const StreamConfiguration &cfg = configuration();
+		const PixelFormatInfo &info = PixelFormatInfo::info(cfg.pixelFormat);
+		std::vector<unsigned int> planeSizes;
+		for (unsigned int i = 0; i < info.numPlanes(); i++)
+			planeSizes.push_back(info.planeSize(cfg.size.height, i, cfg.stride));
+		int ret = cameraAllocator_->isValid()
+				  ? cameraAllocator_->exportBuffers(cfg.bufferCount, planeSizes,
+								    &cameraBuffers_)
+				  : -ENODEV;
 		if (ret <= 0) {
 			LOG(HAL, Error) << "Failed to allocate the internal buffers: " << ret;
 			return ret < 0 ? ret : -ENOMEM;
 		}
 		MutexLocker locker(*mutex_);
-		for (const std::unique_ptr<FrameBuffer> &buffer : cameraAllocator_->buffers(stream()))
+		for (const std::unique_ptr<FrameBuffer> &buffer : cameraBuffers_)
 			buffers_.push_back(buffer.get());
 	}
 
@@ -387,7 +400,12 @@ void CameraStream::PostProcessorWorker::run()
 		requests_.pop();
 		locker.unlock();
 
-		postProcessor_->process(streamBuffer);
+		{
+			/* The source is read by the CPU: sync its cache */
+			DmaSyncer sync(streamBuffer->srcBuffer->planes()[0].fd,
+				       DmaSyncer::SyncType::Read);
+			postProcessor_->process(streamBuffer);
+		}
 
 		locker.lock();
 	}
