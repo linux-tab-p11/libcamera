@@ -8,6 +8,7 @@
 #include "post_processor_yuv.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include <libyuv/convert_from_argb.h>
 #include <libyuv/scale.h>
@@ -110,8 +111,14 @@ int PostProcessorYuv::convertRgb(const uint8_t *src, unsigned int srcStride,
 
 void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 {
+	using clock = std::chrono::steady_clock;
+	static thread_local double tDst = 0, tSrc = 0, tScale = 0;
+	static thread_local unsigned int n = 0;
+	auto t0 = clock::now();
 	const FrameBuffer &source = *streamBuffer->srcBuffer;
 	CameraBuffer *destination = streamBuffer->dstBuffer.get();
+	destination->plane(0);
+	auto t1 = clock::now();
 
 	if (!isValidBuffers(source, *destination)) {
 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
@@ -125,6 +132,7 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
 		return;
 	}
 
+	auto t2 = clock::now();
 	int ret;
 	if (sourceFormat_ == formats::NV12)
 		ret = libyuv::NV12Scale(sourceMapped.planes()[0].data() +
@@ -144,6 +152,18 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
 	else
 		ret = convertRgb(sourceMapped.planes()[0].data(),
 				 sourceStride_[0], destination);
+	auto t3 = clock::now();
+	tDst += std::chrono::duration<double, std::milli>(t1 - t0).count();
+	tSrc += std::chrono::duration<double, std::milli>(t2 - t1).count();
+	tScale += std::chrono::duration<double, std::milli>(t3 - t2).count();
+	if (++n == 30) {
+		LOG(YUV, Info) << "map dst " << tDst / n << " ms, map src " << tSrc / n
+			       << " ms, scale " << tScale / n << " ms ("
+			       << crop_ << " -> " << destinationSize_ << ", dst stride "
+			       << destination->stride(0) << ")";
+		n = 0;
+		tDst = tSrc = tScale = 0;
+	}
 	if (ret) {
 		LOG(YUV, Error) << "Failed YUV processing: " << ret;
 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
