@@ -671,6 +671,55 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 	/* qfactor 0 is Q7, 3 is Q10 */
 	ccm->qfactor = q - 7;
 
+	/* Bad pixel correction and adaptive Bayer filter */
+	if (debayerParams.bpcAbfEnabled) {
+		const DebayerParams::BpcAbf &v = debayerParams.bpcAbf;
+		auto bpc = params.block<ipa::camss::CamssBlocks::BpcAbf>();
+
+		bpc.setEnabled(true);
+		bpc->bpc_enable = 1;
+		bpc->abf_enable = 1;
+		bpc->single_bpc_enable = 0;
+		bpc->hot_pixel_correction_disable = v.hotPixelCorrectionDisable;
+		bpc->cold_pixel_correction_disable = v.coldPixelCorrectionDisable;
+		bpc->same_channel_recovery = v.sameChannelRecovery;
+		bpc->cross_process_enable = 0;
+		bpc->bpc_fmax = v.bpcFmax;
+		bpc->bpc_fmin = v.bpcFmin;
+		bpc->bpc_max_shift = v.bpcMaxShift;
+		bpc->bpc_min_shift = v.bpcMinShift;
+		bpc->bpc_offset = v.bpcOffset;
+		/* 12-bit black level */
+		bpc->bpc_black_level = std::clamp(std::lround(debayerParams.blackLevel.g() * 4095), 0L, 1023L);
+		bpc->fmax = v.fmax;
+		bpc->fmin = v.fmin;
+		bpc->bcc_offset = v.bccOffset;
+		bpc->bpc_filter_offset = v.bpcFilterOffset;
+		bpc->correction_thresh = v.correctionThresh;
+		std::copy(v.distanceKerRb.begin(), v.distanceKerRb.end(), bpc->distance_ker_rb);
+		std::copy(v.distanceKerGrgb.begin(), v.distanceKerGrgb.end(), bpc->distance_ker_grgb);
+		std::copy(v.curveOffset.begin(), v.curveOffset.end(), bpc->curve_offset);
+		bpc->anchor_lo = v.anchorLo;
+		bpc->anchor_gap = v.anchorGap;
+		bpc->rb_lo = v.rbLo;
+		bpc->rb_slope = v.rbSlope;
+		bpc->rb_shift = v.rbShift;
+		bpc->grgb_lo = v.grgbLo;
+		bpc->grgb_slope = v.grgbSlope;
+		bpc->grgb_shift = v.grgbShift;
+		/* Neutral radial noise reduction */
+		for (unsigned int i = 0; i < 4; i++) {
+			bpc->rnr_anchor[i] = i * 4095 / 3;
+			bpc->rnr_noise_base[i] = 255;
+			bpc->rnr_thresh_base[i] = 255;
+			bpc->rnr_noise_slope[i] = 0;
+			bpc->rnr_thresh_slope[i] = 0;
+			bpc->rnr_noise_shift[i] = 0;
+			bpc->rnr_thresh_shift[i] = 0;
+		}
+		std::copy(v.noiseLut.begin(), v.noiseLut.end(), bpc->noise_lut);
+	}
+
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
 

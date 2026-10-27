@@ -74,6 +74,30 @@ struct DebayerParams {
 	unsigned int pdCount = 0;
 	std::array<uint16_t, kPdMaxPixels> pdX = {};
 	std::array<uint16_t, kPdMaxPixels> pdY = {};
+
+	/*
+	 * Bad pixel correction and adaptive Bayer filter of the hardware ISPs
+	 * that have them (the OPE of the Qualcomm CAMSS), in the units of the
+	 * hardware registers. The CPU debayer ignores them.
+	 */
+	static constexpr unsigned int kAbfNoiseLutSize = 65;
+	struct BpcAbf {
+		uint8_t bpcFmax, bpcFmin, bpcMaxShift, bpcMinShift;
+		uint16_t bpcOffset;
+		uint8_t fmax, fmin;
+		uint16_t bpcFilterOffset, bccOffset, correctionThresh;
+		uint16_t anchorLo, anchorGap;
+		uint16_t rbLo, grgbLo;
+		int16_t rbSlope, grgbSlope;
+		uint8_t rbShift, grgbShift;
+		bool hotPixelCorrectionDisable, coldPixelCorrectionDisable;
+		bool sameChannelRecovery;
+		std::array<uint8_t, 3> distanceKerRb, distanceKerGrgb;
+		std::array<uint8_t, 4> curveOffset;
+		std::array<uint16_t, kAbfNoiseLutSize> noiseLut;
+	};
+	bool bpcAbfEnabled = false;
+	BpcAbf bpcAbf = {};
 };
 
 } /* namespace libcamera */
