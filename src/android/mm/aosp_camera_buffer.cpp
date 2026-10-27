@@ -17,7 +17,9 @@
 #include "libcamera/internal/formats.h"
 #include "libcamera/internal/mapped_framebuffer.h"
 
+#include <hardware/gralloc.h>
 #include <ui/GraphicBufferMapper.h>
+#include <ui/Rect.h>
 
 using namespace libcamera;
 
@@ -52,7 +54,10 @@ private:
 	};
 
 	void map();
+	bool lock();
 
+	buffer_handle_t handle_;
+	bool locked_ = false;
 	int flags_;
 	off_t bufferLength_;
 	bool mapped_;
@@ -63,7 +68,7 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
 			       buffer_handle_t camera3Buffer,
 			       PixelFormat pixelFormat,
 			       const Size &size, int flags)
-	: flags_(flags), bufferLength_(-1), mapped_(false)
+	: handle_(camera3Buffer), flags_(flags), bufferLength_(-1), mapped_(false)
 {
 	error_ = 0;
 
@@ -133,6 +138,8 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
 
 CameraBuffer::Private::~Private()
 {
+	if (locked_)
+		android::GraphicBufferMapper::get().unlock(handle_);
 }
 
 unsigned int CameraBuffer::Private::numPlanes() const
@@ -181,8 +188,54 @@ size_t CameraBuffer::Private::jpegBufferSize(size_t maxJpegBufferSize) const
 	return std::min<unsigned int>(bufferLength_, maxJpegBufferSize);
 }
 
+/*
+ * Lock the buffer with the mapper: gralloc keeps its mapping across the
+ * frames, while a new mmap() for every frame faults in every page again (on
+ * msm GEM buffers, the copy of a 1080p frame took 55 ms instead of a few).
+ */
+bool CameraBuffer::Private::lock()
+{
+	android::GraphicBufferMapper &mapper = android::GraphicBufferMapper::get();
+	uint64_t width = 0, height = 0;
+	if (mapper.getWidth(handle_, &width) != android::OK ||
+	    mapper.getHeight(handle_, &height) != android::OK)
+		return false;
+
+	uint64_t usage = 0;
+	if (flags_ & PROT_READ)
+		usage |= GRALLOC_USAGE_SW_READ_OFTEN;
+	if (flags_ & PROT_WRITE)
+		usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
+
+	void *vaddr = nullptr;
+	if (mapper.lock(handle_, usage,
+			android::Rect(static_cast<int32_t>(width), static_cast<int32_t>(height)),
+			&vaddr) != android::OK || !vaddr)
+		return false;
+	locked_ = true;
+
+	/* The address is the one of the first plane: all on the same dmabuf */
+	uint8_t *base = static_cast<uint8_t *>(vaddr) - planeInfo_[0].offset;
+	planes_.reserve(planeInfo_.size());
+	for (const auto &info : planeInfo_) {
+		if (info.fd != planeInfo_[0].fd) {
+			planes_.clear();
+			android::GraphicBufferMapper::get().unlock(handle_);
+			locked_ = false;
+			return false;
+		}
+		planes_.emplace_back(base + info.offset, info.size);
+	}
+	return true;
+}
+
 void CameraBuffer::Private::map()
 {
+	if (lock()) {
+		mapped_ = true;
+		return;
+	}
+
 	/* One mapping per dmabuf, from its start to the end of its last plane */
 	std::map<int, size_t> lengths;
 	for (const auto &info : planeInfo_) {
