@@ -767,6 +767,13 @@ int CameraCapabilities::initializeStreamConfigurations()
 			 */
 			minFrameDuration =
 				1e9 / static_cast<unsigned int>(floor(1e9 / minFrameDuration + 0.05f));
+			/*
+			 * The binned modes of the sensors of the Lenovo Tab P11
+			 * run at 59.2 FPS: within 2% of 60, report 60, the rate
+			 * the applications look for.
+			 */
+			if (minFrameDuration < 1e9 / 59.0 && minFrameDuration > 1e9 / 61.0)
+				minFrameDuration = 1e9 / 60;
 
 			streamConfigurations_.push_back({
 				res, androidFormat, minFrameDuration, maxFrameDuration,
@@ -1457,15 +1464,17 @@ int CameraCapabilities::initializeStaticMetadata()
 	 * smaller than 10^9 / minFps.
 	 */
 	int32_t minFps = std::ceil(1e9 / maxFrameDuration_);
+	/* The ranges of the request templates stay at the usual 30 FPS */
+	const int32_t templateFps = std::min(maxYUVFps, 30);
 	std::vector<int32_t> availableAeFpsTarget = {
-		minFps, maxYUVFps, maxYUVFps, maxYUVFps,
+		minFps, templateFps, templateFps, templateFps,
 	};
 	/*
 	 * The smaller sizes may run faster than the largest one (the binned
 	 * modes of the sensors): offer their frame rate too, after the two
 	 * ranges the request templates use.
 	 */
-	if (highestYUVFps > maxYUVFps) {
+	if (highestYUVFps > templateFps) {
 		availableAeFpsTarget.push_back(highestYUVFps);
 		availableAeFpsTarget.push_back(highestYUVFps);
 	}
