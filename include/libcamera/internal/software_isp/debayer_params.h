@@ -98,6 +98,27 @@ struct DebayerParams {
 	};
 	bool bpcAbfEnabled = false;
 	BpcAbf bpcAbf = {};
+
+	/*
+	 * Wavelet noise reduction of the hardware ISPs that have one (the OPE
+	 * of the Qualcomm CAMSS), in the units of the hardware registers. The
+	 * CPU debayer ignores it.
+	 */
+	struct Wnr {
+		std::array<uint8_t, 3> lumaLayerEnable, lumaWeight;
+		std::array<uint8_t, 3> lumaRadialEnable, lumaWeightRadialEnable;
+		std::array<uint16_t, 3> lumaThreshold;
+		std::array<uint32_t, 3> lumaNoiseInv;
+		std::array<uint8_t, 4> chromaLayerEnable, chromaWeight, chromaFlag;
+		std::array<uint8_t, 4> chromaRadialEnable, chromaWeightRadialEnable;
+		std::array<std::array<uint16_t, 4>, 2> chromaThreshold;
+		std::array<std::array<uint32_t, 4>, 2> chromaNoiseInv;
+		std::array<uint16_t, 4> radialAnchor;
+		std::array<uint8_t, 4> lumaStrengthCf, lumaWeightCf;
+		std::array<uint8_t, 4> chromaStrengthCf, chromaWeightCf;
+	};
+	bool wnrEnabled = false;
+	Wnr wnr = {};
 };
 
 } /* namespace libcamera */
