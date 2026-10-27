@@ -60,6 +60,10 @@ public:
 	CameraSensor *sensor() { return sensor_.get(); }
 	const CameraSensor *sensor() const { return sensor_.get(); }
 
+	/* ISP parameters node of the VFE, when the pixel path is in use */
+	V4L2VideoDevice *params() { return params_.get(); }
+	bool pixelPath() const { return pixelPath_; }
+
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
 	Signal<FrameBuffer *> &bufferReady() { return output_->bufferReady; }
@@ -95,11 +99,14 @@ private:
 	V4L2SubdeviceFormat getSensorFormat(Size size = {},
 					    const PixelFormat &format = {},
 					    CamssIsp *isp = nullptr) const;
+	Size outputSize(const Size &sensorSize) const;
 	int tryFormat(const V4L2SubdeviceFormat &sensorFormat, StreamConfiguration &cfg) const;
 	void freeBuffers();
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
+	std::unique_ptr<V4L2VideoDevice> params_;
+	bool pixelPath_ = false;
 	std::array<linkInfo, LinkCount> links_;
 
 	std::vector<std::unique_ptr<FrameBuffer>> buffers_;
