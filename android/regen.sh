@@ -1,6 +1,6 @@
 #!/bin/sh
 # Refresh android/gen from a meson build of this tree (any host build with the
-# simple pipeline and the simple IPA, for instance the cross build of
+# camss and simple pipelines and the soft IPA, for instance the cross build of
 # kernel/build-libcamera.sh): ./android/regen.sh <build dir>
 set -e
 B=${1:?meson build directory}
@@ -21,4 +21,4 @@ for f in include/libcamera/control_ids.h include/libcamera/formats.h \
 	mkdir -p android/gen/$(dirname $f)
 	cp "$B/$f" android/gen/$f
 done
-sed -i 's|version_("[^"]*")|version_("v0.7.1+j606l")|' android/gen/src/libcamera/version.cpp
+sed -i 's|version_("[^"]*")|version_("v0.7.2+j606l")|' android/gen/src/libcamera/version.cpp
