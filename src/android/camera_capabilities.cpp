@@ -743,7 +743,12 @@ int CameraCapabilities::initializeStreamConfigurations()
 			 * control to be specified for each Request. Defer this
 			 * to the in-development configuration API rework.
 			 */
-			int64_t minFrameDurationCap = 1e9 / 30.0;
+			/*
+			 * The cameras of the Lenovo Tab P11 run at 60 fps in
+			 * their binned modes, with the OPE and the hardware
+			 * encoder keeping up: cap at 60 FPS rather than 30.
+			 */
+			int64_t minFrameDurationCap = 1e9 / 60.0;
 			if (minFrameDuration < minFrameDurationCap) {
 				float tolerance =
 					(minFrameDurationCap - minFrameDuration) * 100.0 / minFrameDurationCap;
@@ -1384,6 +1389,8 @@ int CameraCapabilities::initializeStaticMetadata()
 	std::vector<uint32_t> availableStreamConfigurations;
 	std::vector<int64_t> minFrameDurations;
 	int maxYUVFps = 0;
+	/* The highest frame rate of any YUV size, for a {max, max} range */
+	int highestYUVFps = 0;
 	Size maxYUVSize;
 
 	availableStreamConfigurations.reserve(streamConfigurations_.size() * 4);
@@ -1409,6 +1416,9 @@ int CameraCapabilities::initializeStaticMetadata()
 		 * Collect the FPS of the maximum YUV output size to populate
 		 * AE_AVAILABLE_TARGET_FPS_RANGE
 		 */
+		if (entry.androidFormat == HAL_PIXEL_FORMAT_YCbCr_420_888)
+			highestYUVFps = std::max<int>(highestYUVFps, fps);
+
 		if (entry.androidFormat == HAL_PIXEL_FORMAT_YCbCr_420_888 &&
 		    entry.resolution > maxYUVSize) {
 			maxYUVSize = entry.resolution;
@@ -1448,9 +1458,18 @@ int CameraCapabilities::initializeStaticMetadata()
 	 * smaller than 10^9 / minFps.
 	 */
 	int32_t minFps = std::ceil(1e9 / maxFrameDuration_);
-	int32_t availableAeFpsTarget[] = {
+	std::vector<int32_t> availableAeFpsTarget = {
 		minFps, maxYUVFps, maxYUVFps, maxYUVFps,
 	};
+	/*
+	 * The smaller sizes may run faster than the largest one (the binned
+	 * modes of the sensors): offer their frame rate too, after the two
+	 * ranges the request templates use.
+	 */
+	if (highestYUVFps > maxYUVFps) {
+		availableAeFpsTarget.push_back(highestYUVFps);
+		availableAeFpsTarget.push_back(highestYUVFps);
+	}
 	staticMetadata_->addEntry(ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
 				  availableAeFpsTarget);
 
