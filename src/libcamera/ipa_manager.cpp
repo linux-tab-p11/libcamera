@@ -312,6 +312,13 @@ bool IPAManager::isSignatureValid([[maybe_unused]] IPAModule *ipa) const
 		<< (valid ? "valid" : "not valid");
 
 	return valid;
+#elif LIBCAMERA_TRUST_IPA_MODULES
+	/*
+	 * Builds that install the IPA modules on a read-only, verified
+	 * partition (the vendor partition of Android) trust them without a
+	 * signature, and run them in the camera process.
+	 */
+	return true;
 #else
 	return false;
 #endif
