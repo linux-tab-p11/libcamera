@@ -10,6 +10,8 @@
 
 #include <span>
 #include <map>
+#include <mutex>
+#include <sys/stat.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -53,6 +55,7 @@ private:
 	};
 
 	void map();
+	bool mapCached();
 
 	int flags_;
 	off_t bufferLength_;
@@ -182,8 +185,84 @@ size_t CameraBuffer::Private::jpegBufferSize(size_t maxJpegBufferSize) const
 	return std::min<unsigned int>(bufferLength_, maxJpegBufferSize);
 }
 
+/*
+ * Mappings of the Android buffers, kept across the frames. minigbm's msm
+ * backend unmaps a buffer at every unlock, and a new mapping faults all the
+ * pages of the GEM buffer in again when written: 33 ms for a 1080p NV12
+ * frame instead of 1. The buffers come back frame after frame: map each
+ * once, keyed by the inode of its dmabuf (the mapping keeps the dmabuf alive,
+ * so the inode can't belong to another buffer meanwhile), and drop them all
+ * when the streams change or the camera closes.
+ */
+namespace {
+
+struct CachedMapping {
+	uint8_t *address;
+	size_t length;
+};
+
+std::mutex mappingsLock;
+std::map<std::pair<dev_t, ino_t>, CachedMapping> mappings;
+
+} /* namespace */
+
+void CameraBuffer::clearMappings()
+{
+	std::lock_guard<std::mutex> locker(mappingsLock);
+	for (const auto &[key, mapping] : mappings)
+		munmap(mapping.address, mapping.length);
+	mappings.clear();
+}
+
+bool CameraBuffer::Private::mapCached()
+{
+	if (bufferLength_ <= 0)
+		return false;
+
+	std::map<int, uint8_t *> addresses;
+	std::lock_guard<std::mutex> locker(mappingsLock);
+	for (const auto &info : planeInfo_) {
+		if (addresses.count(info.fd))
+			continue;
+
+		struct stat st;
+		if (fstat(info.fd, &st) < 0)
+			return false;
+
+		/* The first buffer's length: all the planes of the Android buffers share one */
+		size_t length = info.fd == planeInfo_[0].fd
+					? static_cast<size_t>(bufferLength_)
+					: static_cast<size_t>(lseek(info.fd, 0, SEEK_END));
+		auto key = std::make_pair(st.st_dev, st.st_ino);
+		auto it = mappings.find(key);
+		if (it == mappings.end() || it->second.length < length) {
+			if (it != mappings.end()) {
+				munmap(it->second.address, it->second.length);
+				mappings.erase(it);
+			}
+			void *address = mmap(nullptr, length, PROT_READ | PROT_WRITE,
+					     MAP_SHARED | MAP_POPULATE, info.fd, 0);
+			if (address == MAP_FAILED)
+				return false;
+			it = mappings.emplace(key, CachedMapping{ static_cast<uint8_t *>(address),
+								  length }).first;
+		}
+		addresses[info.fd] = it->second.address;
+	}
+
+	planes_.reserve(planeInfo_.size());
+	for (const auto &info : planeInfo_)
+		planes_.emplace_back(addresses[info.fd] + info.offset, info.size);
+	return true;
+}
+
 void CameraBuffer::Private::map()
 {
+	if (mapCached()) {
+		mapped_ = true;
+		return;
+	}
+
 	/* One mapping per dmabuf, from its start to the end of its last plane */
 	std::map<int, size_t> lengths;
 	for (const auto &info : planeInfo_) {
