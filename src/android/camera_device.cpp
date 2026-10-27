@@ -414,6 +414,8 @@ void CameraDevice::close()
 	stop();
 
 	camera_->release();
+
+	CameraBuffer::clearMappings();
 }
 
 void CameraDevice::flush()
@@ -527,6 +529,9 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 {
 	/* Before any configuration attempt, stop the camera. */
 	stop();
+
+	/* The buffers of the previous streams are gone */
+	CameraBuffer::clearMappings();
 
 	if (stream_list->num_streams == 0) {
 		LOG(HAL, Error) << "No streams in configuration";

@@ -25,6 +25,12 @@ public:
 		     const libcamera::Size &size, int flags);
 	~CameraBuffer();
 
+	/*
+	 * Drop the mappings kept across the frames (see the AOSP
+	 * implementation): when the streams change or the camera closes
+	 */
+	static void clearMappings();
+
 	bool isValid() const;
 
 	unsigned int numPlanes() const;
