@@ -100,7 +100,7 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 					   statsReady.emit(frame, statsBufferId);
 				   });
 
-	ipa_ = pipe->createIPA<ipa::soft::IPAProxySoft>("simple", 0, 0);
+	ipa_ = pipe->createIPA<ipa::soft::IPAProxySoft>("soft", 0, 0);
 	if (!ipa_) {
 		LOG(Camss, Error) << "Creating IPA failed";
 		return;
