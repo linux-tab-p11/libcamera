@@ -12,6 +12,8 @@
 #include <libcamera/base/log.h>
 #include <libcamera/base/shared_fd.h>
 
+#include <libcamera/formats.h>
+
 #include "libcamera/internal/formats.h"
 #include "libcamera/internal/framebuffer.h"
 
@@ -82,8 +84,17 @@ PlatformFrameBufferAllocator::Private::allocate(int halPixelFormat,
 		return nullptr;
 	}
 
-	const libcamera::PixelFormat pixelFormat =
-		cameraDevice_->capabilities()->toPixelFormat(halPixelFormat);
+	libcamera::PixelFormat pixelFormat;
+	if (halPixelFormat == HAL_PIXEL_FORMAT_RGBX_8888)
+		pixelFormat = libcamera::formats::XBGR8888;
+	else if (halPixelFormat == HAL_PIXEL_FORMAT_RGBA_8888)
+		pixelFormat = libcamera::formats::ABGR8888;
+	else
+		pixelFormat = cameraDevice_->capabilities()->toPixelFormat(halPixelFormat);
+	if (!pixelFormat.isValid()) {
+		android::GraphicBufferAllocator::get().free(handle);
+		return nullptr;
+	}
 	const auto &info = PixelFormatInfo::info(pixelFormat);
 	std::vector<FrameBuffer::Plane> planes(info.numPlanes());
 
