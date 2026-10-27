@@ -153,6 +153,13 @@ int CameraStream::configure()
 	}
 
 	camera3Stream_->max_buffers = configuration().bufferCount;
+	/*
+	 * The streams produced from internal buffers: keep two of them for
+	 * the frames still being copied or encoded.
+	 */
+	if ((type_ == Type::Internal || type_ == Type::Mapped) &&
+	    camera3Stream_->max_buffers > 3)
+		camera3Stream_->max_buffers -= 2;
 
 	return 0;
 }
