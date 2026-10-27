@@ -69,6 +69,7 @@ CameraStream::~CameraStream()
 	 * are released while the allocator is still valid.
 	 */
 	allocatedBuffers_.clear();
+	cameraAllocator_.reset();
 	allocator_.reset();
 }
 
@@ -133,6 +134,23 @@ int CameraStream::configure()
 
 	allocator_ = std::make_unique<PlatformFrameBufferAllocator>(cameraDevice_);
 	mutex_ = std::make_unique<Mutex>();
+
+	/*
+	 * Internal NV12 frames come from the camera's own buffers: gralloc's
+	 * NV12 layout may not be one the camera can write (see
+	 * CameraCapabilities). The Mapped streams take theirs from here too.
+	 */
+	if (type_ == Type::Internal && configuration().pixelFormat == formats::NV12) {
+		cameraAllocator_ = std::make_unique<FrameBufferAllocator>(cameraDevice_->camera());
+		int ret = cameraAllocator_->allocate(stream());
+		if (ret <= 0) {
+			LOG(HAL, Error) << "Failed to allocate the internal buffers: " << ret;
+			return ret < 0 ? ret : -ENOMEM;
+		}
+		MutexLocker locker(*mutex_);
+		for (const std::unique_ptr<FrameBuffer> &buffer : cameraAllocator_->buffers(stream()))
+			buffers_.push_back(buffer.get());
+	}
 
 	camera3Stream_->max_buffers = configuration().bufferCount;
 
@@ -223,7 +241,15 @@ FrameBuffer *CameraStream::getBuffer()
 	if (!allocator_)
 		return nullptr;
 
+	if (type_ == Type::Mapped && sourceStream_ && sourceStream_->cameraAllocator_)
+		return sourceStream_->getBuffer();
+
 	MutexLocker locker(*mutex_);
+
+	if (cameraAllocator_ && buffers_.empty()) {
+		LOG(HAL, Error) << "No free internal buffer";
+		return nullptr;
+	}
 
 	if (buffers_.empty()) {
 		/*
@@ -269,6 +295,11 @@ void CameraStream::putBuffer(FrameBuffer *buffer)
 {
 	if (!allocator_)
 		return;
+
+	if (type_ == Type::Mapped && sourceStream_ && sourceStream_->cameraAllocator_) {
+		sourceStream_->putBuffer(buffer);
+		return;
+	}
 
 	MutexLocker locker(*mutex_);
 

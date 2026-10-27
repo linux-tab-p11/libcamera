@@ -26,9 +26,11 @@ Thumbnailer::Thumbnailer()
 {
 }
 
-void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat)
+void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat,
+			    unsigned int stride)
 {
 	sourceSize_ = sourceSize;
+	stride_ = stride;
 	pixelFormat_ = pixelFormat;
 
 	rgb_ = pixelFormat_ == formats::XBGR8888 ||
@@ -95,10 +97,11 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
 		return;
 	}
 
-	const unsigned int sw = sourceSize_.width;
+	const unsigned int sw = stride_ ? stride_ : sourceSize_.width;
 	const unsigned int sh = sourceSize_.height;
 	const unsigned int tw = targetSize.width;
 	const unsigned int th = targetSize.height;
+	const unsigned int swidth = sourceSize_.width;
 
 	ASSERT(frame.planes().size() == 2);
 	ASSERT(tw % 2 == 0 && th % 2 == 0);
@@ -123,7 +126,7 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
 		srcCr = srcC + (sourceY / 2) * sw + 1;
 
 		for (unsigned int x = 0; x < tw; x += 2) {
-			unsigned int sourceX = (sw * x + tw / 2) / tw;
+			unsigned int sourceX = (swidth * x + tw / 2) / tw;
 
 			dstY[x] = srcY[sourceX];
 			dstY[tw + x] = srcY[sw + sourceX];

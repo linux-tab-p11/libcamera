@@ -14,9 +14,12 @@
 #include <hardware/camera3.h>
 
 #include <libcamera/base/mutex.h>
+
+#include <libcamera/framebuffer_allocator.h>
 #include <libcamera/base/thread.h>
 
 #include <libcamera/camera.h>
+#include <libcamera/framebuffer_allocator.h>
 #include <libcamera/framebuffer.h>
 #include <libcamera/geometry.h>
 #include <libcamera/pixel_format.h>
@@ -174,6 +177,8 @@ private:
 	const unsigned int index_;
 
 	std::unique_ptr<PlatformFrameBufferAllocator> allocator_;
+	/* Internal NV12 buffers allocated by the camera, in its own layout */
+	std::unique_ptr<libcamera::FrameBufferAllocator> cameraAllocator_;
 	std::vector<std::unique_ptr<libcamera::FrameBuffer>> allocatedBuffers_;
 	std::vector<libcamera::FrameBuffer *> buffers_ LIBCAMERA_TSA_GUARDED_BY(mutex_);
 	/*
