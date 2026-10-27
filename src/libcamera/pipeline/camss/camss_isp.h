@@ -56,6 +56,7 @@ public:
 	Signal<uint32_t, uint32_t> statsReady;
 	Signal<uint32_t, const ControlList &> metadataReady;
 	Signal<const ControlList &> setSensorControls;
+	Signal<const ControlList &> setLensControls;
 	Stream outStream_;
 };
 
