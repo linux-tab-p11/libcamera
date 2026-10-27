@@ -95,6 +95,28 @@ struct DebayerParams {
 	};
 	bool wnrEnabled = false;
 	Wnr wnr = {};
+
+	/*
+	 * Adaptive spatial filter (sharpening) of the hardware ISPs that have
+	 * one (the OPE of the Qualcomm CAMSS), in the units of the hardware
+	 * registers. The CPU debayer ignores it.
+	 */
+	static constexpr unsigned int kAsfLuts = 8;
+	static constexpr unsigned int kAsfLutSize = 256;
+	struct Asf {
+		uint8_t mode, strength;
+		uint8_t lumaTarget, gainCap;
+		uint8_t medianBlendUpper, medianBlendLower;
+		uint8_t activityClampThreshold;
+		int16_t clampUpper, clampLower;
+		std::array<uint8_t, 8> nzFlags;
+		std::array<int16_t, 10> sharpenCoeff, lpfCoeff;
+		std::array<uint8_t, 5> contrastCoeff;
+		std::array<uint16_t, 4> radialAnchor, activityCf, gainCf;
+		std::array<std::array<uint8_t, kAsfLutSize>, kAsfLuts> lut;
+	};
+	bool asfEnabled = false;
+	Asf asf = {};
 };
 
 } /* namespace libcamera */
