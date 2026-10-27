@@ -63,6 +63,10 @@ static const std::map<PixelFormat, uint32_t> outputFormatToMediaBus = {
 
 } /* namespace */
 
+std::weak_ptr<MediaDevice> CamssIspOpe::sharedMediaDev_;
+CamssIspOpe *CamssIspOpe::owner_ = nullptr;
+bool CamssIspOpe::ownerStreaming_ = false;
+
 /**
  * \class CamssIspOpe
  * \brief CAMSS ISP class for the Offline Processing Engine (OPE) ISP
@@ -146,7 +150,13 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 					});
 }
 
-CamssIspOpe::~CamssIspOpe() = default;
+CamssIspOpe::~CamssIspOpe()
+{
+	if (owner_ == this) {
+		owner_ = nullptr;
+		ownerStreaming_ = false;
+	}
+}
 
 bool CamssIspOpe::isValid()
 {
@@ -435,29 +445,55 @@ int CamssIspOpe::configure(const StreamConfiguration &inputCfg,
 	/* stats_->setWindow() takes care of necessary alignment itself */
 	stats_->setWindow(statsWindow);
 
-	ret = trySetVideoCfg(input_.get(), const_cast<StreamConfiguration &>(inputCfg),
-			     true, false, "OPE input set format");
-	if (ret < 0)
-		return ret;
+	if (owner_ && owner_ != this && ownerStreaming_) {
+		LOG(Camss, Error) << "The OPE is in use by another camera";
+		return -EBUSY;
+	}
 
-	ret = trySetPipelineConfig(inputCfg, outputCfg, V4L2Subdevice::ActiveFormat);
-	if (ret < 0)
-		return ret;
-
-	ret = trySetVideoCfg(output_.get(), const_cast<StreamConfiguration &>(outputCfg),
-			     true, false, "OPE output set format");
-	if (ret < 0)
-		return ret;
-
+	inputCfg_ = inputCfg;
+	outputCfg_ = outputCfg;
 	inputBufferCount_ = inputCfg.bufferCount;
 	outputBufferCount_ = outputCfg.bufferCount;
 
+	return applyFormats();
+}
+
+/* Program the formats of this camera on the shared OPE and take it */
+int CamssIspOpe::applyFormats()
+{
+	int ret = trySetVideoCfg(input_.get(), inputCfg_, true, false,
+				 "OPE input set format");
+	if (ret < 0)
+		return ret;
+
+	ret = trySetPipelineConfig(inputCfg_, outputCfg_, V4L2Subdevice::ActiveFormat);
+	if (ret < 0)
+		return ret;
+
+	ret = trySetVideoCfg(output_.get(), outputCfg_, true, false,
+			     "OPE output set format");
+	if (ret < 0)
+		return ret;
+
+	owner_ = this;
 	return 0;
 }
 
 int CamssIspOpe::allocateBuffers(unsigned int bufferCount)
 {
 	int ret;
+
+	if (owner_ != this) {
+		if (owner_ && ownerStreaming_) {
+			LOG(Camss, Error) << "The OPE is in use by another camera";
+			return -EBUSY;
+		}
+		/* Another camera programmed the OPE since our configure() */
+		ret = applyFormats();
+		if (ret < 0)
+			return ret;
+	}
+	ownerStreaming_ = true;
 
 	ret = input_->importBuffers(inputBufferCount_);
 	if (ret < 0)
@@ -515,6 +551,9 @@ void CamssIspOpe::freeBuffers()
 	params_->releaseBuffers();
 	output_->releaseBuffers();
 	input_->releaseBuffers();
+
+	if (owner_ == this)
+		ownerStreaming_ = false;
 }
 
 int CamssIspOpe::exportOutputBuffers([[maybe_unused]] const Stream *stream, unsigned int count,
@@ -658,7 +697,12 @@ std::unique_ptr<CamssIspOpe> CamssIspOpe::match(PipelineHandler *pipe,
 	opeDm.add("ope_disp");
 	opeDm.add("ope_disp_output");
 
-	opeMediaDev = pipe->acquireMediaDevice(enumerator, opeDm);
+	/* The first camera acquires the OPE, the others share it */
+	opeMediaDev = sharedMediaDev_.lock();
+	if (!opeMediaDev) {
+		opeMediaDev = pipe->acquireMediaDevice(enumerator, opeDm);
+		sharedMediaDev_ = opeMediaDev;
+	}
 	if (!opeMediaDev) {
 		LOG(Camss, Info) << "No OPE match for " << sensor->entity()->name();
 		return nullptr;

@@ -79,6 +79,7 @@ private:
 	static constexpr unsigned int DISP_PAD_OUTPUT = 1;
 
 	int init();
+	int applyFormats();
 	int trySetVideoCfg(V4L2VideoDevice *v4l2Dev, StreamConfiguration &cfg,
 			   bool set, bool update_stride_and_size,
 			   const char *msgPrefix) const;
@@ -115,6 +116,19 @@ private:
 	std::map<unsigned int, MappedFrameBuffer> mappedIpaBuffers_;
 	unsigned int inputBufferCount_;
 	unsigned int outputBufferCount_;
+
+	/*
+	 * There is one OPE for all the cameras: it is shared by the instances
+	 * of all the cameras, one camera at a time. The owner is the last
+	 * instance that programmed it; another instance takes it back (and
+	 * programs its formats again) when it starts, unless the owner is
+	 * streaming.
+	 */
+	StreamConfiguration inputCfg_;
+	StreamConfiguration outputCfg_;
+	static std::weak_ptr<MediaDevice> sharedMediaDev_;
+	static CamssIspOpe *owner_;
+	static bool ownerStreaming_;
 };
 
 } /* namespace libcamera */
