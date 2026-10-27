@@ -756,6 +756,33 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 		}
 	}
 
+	/* Adaptive spatial filter */
+	if (debayerParams.asfEnabled) {
+		const DebayerParams::Asf &v = debayerParams.asf;
+		auto asf = params.block<ipa::camss::CamssBlocks::Asf>();
+
+		asf.setEnabled(true);
+		asf->enable = 1;
+		asf->mode = v.mode;
+		asf->strength = v.strength;
+		asf->luma_target = v.lumaTarget;
+		asf->gain_cap = v.gainCap;
+		asf->median_blend_upper = v.medianBlendUpper;
+		asf->median_blend_lower = v.medianBlendLower;
+		asf->activity_clamp_threshold = v.activityClampThreshold;
+		asf->clamp_upper = v.clampUpper;
+		asf->clamp_lower = v.clampLower;
+		std::copy(v.nzFlags.begin(), v.nzFlags.end(), asf->nz_flags);
+		std::copy(v.sharpenCoeff.begin(), v.sharpenCoeff.end(), asf->sharpen_coeff);
+		std::copy(v.lpfCoeff.begin(), v.lpfCoeff.end(), asf->lpf_coeff);
+		std::copy(v.contrastCoeff.begin(), v.contrastCoeff.end(), asf->contrast_coeff);
+		std::copy(v.radialAnchor.begin(), v.radialAnchor.end(), asf->radial_anchor);
+		std::copy(v.activityCf.begin(), v.activityCf.end(), asf->activity_cf);
+		std::copy(v.gainCf.begin(), v.gainCf.end(), asf->gain_cf);
+		for (unsigned int i = 0; i < DebayerParams::kAsfLuts; i++)
+			std::copy(v.lut[i].begin(), v.lut[i].end(), asf->lut[i]);
+	}
+
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
 
