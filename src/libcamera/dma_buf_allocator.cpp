@@ -100,7 +100,13 @@ DmaBufAllocator::DmaBufAllocator(DmaBufAllocatorFlags type)
 		if (!(type & info.type))
 			continue;
 
-		int ret = ::open(info.deviceNodeName, O_RDWR | O_CLOEXEC, 0);
+		/*
+		 * Allocating from a dma-heap only needs a read-only file
+		 * descriptor: Android makes the heaps readable only (0444).
+		 */
+		int flags = info.type == DmaBufAllocatorFlag::UDmaBuf
+				    ? O_RDWR : O_RDONLY;
+		int ret = ::open(info.deviceNodeName, flags | O_CLOEXEC, 0);
 		if (ret < 0) {
 			ret = errno;
 			LOG(DmaBufAllocator, Debug)

@@ -9,7 +9,10 @@
 
 #include "../post_processor.h"
 
+#include <vector>
+
 #include <libcamera/geometry.h>
+#include <libcamera/pixel_format.h>
 
 class PostProcessorYuv : public PostProcessor
 {
@@ -26,6 +29,14 @@ private:
 	void calculateLengths(const libcamera::StreamConfiguration &inCfg,
 			      const libcamera::StreamConfiguration &outCfg);
 
+	int convertRgb(const uint8_t *src, unsigned int srcStride,
+		       CameraBuffer *destination);
+
+	libcamera::PixelFormat sourceFormat_;
+	/* Centre of the source with the destination's aspect ratio */
+	libcamera::Rectangle crop_;
+	/* NV12 at the source size, when converting and scaling */
+	std::vector<uint8_t> scratch_;
 	libcamera::Size sourceSize_;
 	libcamera::Size destinationSize_;
 	unsigned int sourceLength_[2] = {};

@@ -30,6 +30,17 @@ public:
 
 	CameraMetadata *staticMetadata() const { return staticMetadata_.get(); }
 	libcamera::PixelFormat toPixelFormat(int format) const;
+
+	/*
+	 * The camera has no YUV output (the software ISP only produces RGB):
+	 * the YUV Android formats are captured in yuvSourceFormat() and
+	 * converted in the HAL.
+	 */
+	bool needsYuvConversion(int format) const
+	{
+		return yuvConverted_.count(format);
+	}
+	libcamera::PixelFormat yuvSourceFormat() const { return yuvSourceFormat_; }
 	unsigned int maxJpegBufferSize() const { return maxJpegBufferSize_; }
 
 	std::unique_ptr<CameraMetadata> requestTemplateManual() const;
@@ -77,6 +88,8 @@ private:
 
 	std::vector<Camera3StreamConfiguration> streamConfigurations_;
 	std::map<int, libcamera::PixelFormat> formatsMap_;
+	std::set<int> yuvConverted_;
+	libcamera::PixelFormat yuvSourceFormat_;
 	std::unique_ptr<CameraMetadata> staticMetadata_;
 	unsigned int maxJpegBufferSize_;
 

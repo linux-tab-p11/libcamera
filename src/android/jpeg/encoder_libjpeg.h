@@ -41,4 +41,5 @@ private:
 
 	bool nv_;
 	bool nvSwap_;
+	unsigned int stride_ = 0;
 };
