@@ -20,7 +20,7 @@ public:
 	Thumbnailer();
 
 	void configure(const libcamera::Size &sourceSize,
-		       libcamera::PixelFormat pixelFormat);
+		       libcamera::PixelFormat pixelFormat, unsigned int stride = 0);
 	void createThumbnail(const libcamera::FrameBuffer &source,
 			     const libcamera::Size &targetSize,
 			     std::vector<unsigned char> *dest);
@@ -39,5 +39,6 @@ private:
 	libcamera::Size sourceSize_;
 
 	bool valid_;
+	unsigned int stride_ = 0;
 	bool rgb_ = false;
 };

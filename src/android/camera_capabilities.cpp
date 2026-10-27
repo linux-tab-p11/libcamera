@@ -629,6 +629,22 @@ int CameraCapabilities::initializeStreamConfigurations()
 			}
 		}
 
+		/*
+		 * NV12 from the camera, in the layout of its ISP: the OPE puts
+		 * the chroma plane right after the luma one, while gralloc
+		 * aligns the lines and the luma height. The camera can't write
+		 * the Android buffers then: capture to buffers of the camera
+		 * and copy (or scale) to the Android ones in the HAL.
+		 */
+		if (mappedFormat == formats::NV12 &&
+		    (androidFormat == HAL_PIXEL_FORMAT_YCbCr_420_888 ||
+		     androidFormat == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED)) {
+			yuvConverted_.insert(androidFormat);
+			yuvSourceFormat_ = mappedFormat;
+			LOG(HAL, Info) << "Android format " << camera3Format.name
+				       << " copied from the camera's NV12 buffers";
+		}
+
 		if (!mappedFormat.isValid()) {
 			/* If the format is not mandatory, skip it. */
 			if (!camera3Format.mandatory)

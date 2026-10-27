@@ -109,7 +109,7 @@ int EncoderLibJpeg::configure(const StreamConfiguration &cfg)
 
 	nv_ = pixelFormatInfo_->numPlanes() == 2;
 	nvSwap_ = info.nvSwap;
-	stride_ = nv_ ? 0 : cfg.stride;
+	stride_ = cfg.stride;
 
 	return 0;
 }
@@ -149,6 +149,13 @@ void EncoderLibJpeg::compressNV(const std::vector<Span<uint8_t>> &planes)
 	unsigned int c_stride = pixelFormatInfo_->stride(compress_.image_width, 1);
 
 	unsigned int horzSubSample = 2 * compress_.image_width / c_stride;
+
+	/* The real line length of the buffer, if it has one */
+	if (stride_ && stride_ != y_stride) {
+		c_stride = c_stride * stride_ / y_stride;
+		y_stride = stride_;
+	}
+
 	unsigned int vertSubSample = pixelFormatInfo_->planes[1].verticalSubSampling;
 
 	unsigned int c_inc = horzSubSample == 1 ? 2 : 0;
