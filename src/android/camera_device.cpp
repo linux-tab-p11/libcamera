@@ -23,6 +23,7 @@
 #include <libcamera/fence.h>
 #include <libcamera/formats.h>
 #include <libcamera/geometry.h>
+#include <libcamera/orientation.h>
 #include <libcamera/property_ids.h>
 
 #include "system/graphics.h"
@@ -545,6 +546,19 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 	if (!config) {
 		LOG(HAL, Error) << "Failed to generate camera configuration";
 		return -EINVAL;
+	}
+
+	/*
+	 * Android rotates the images itself, by the sensor orientation it is
+	 * given (orientation_, from the camera's mounting rotation): ask for
+	 * the native orientation, or libcamera compensates the mounting
+	 * rotation with the sensor flips and the images get rotated twice.
+	 */
+	const auto &rotation = camera_->properties().get(properties::Rotation);
+	if (rotation) {
+		const auto native = orientationFromRotation(*rotation);
+		if (native)
+			config->orientation = *native;
 	}
 
 	/*
