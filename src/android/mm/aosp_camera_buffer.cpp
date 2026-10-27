@@ -1,0 +1,212 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+/*
+ * Copyright (C) 2026, Daniele Baracchi
+ *
+ * Map graphic buffers of AOSP's gralloc (AIDL allocator, mapper) with their
+ * real plane layout
+ */
+
+#include "../camera_buffer.h"
+
+#include <map>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <libcamera/base/log.h>
+
+#include "libcamera/internal/formats.h"
+#include "libcamera/internal/mapped_framebuffer.h"
+
+#include <ui/GraphicBufferMapper.h>
+
+using namespace libcamera;
+
+LOG_DECLARE_CATEGORY(HAL)
+
+class CameraBuffer::Private : public Extensible::Private,
+			      public MappedBuffer
+{
+	LIBCAMERA_DECLARE_PUBLIC(CameraBuffer)
+
+public:
+	Private(CameraBuffer *cameraBuffer, buffer_handle_t camera3Buffer,
+		PixelFormat pixelFormat, const Size &size, int flags);
+	~Private();
+
+	unsigned int numPlanes() const;
+
+	Span<uint8_t> plane(unsigned int plane);
+
+	unsigned int stride(unsigned int plane) const;
+	unsigned int offset(unsigned int plane) const;
+	unsigned int size(unsigned int plane) const;
+
+	size_t jpegBufferSize(size_t maxJpegBufferSize) const;
+
+private:
+	struct PlaneInfo {
+		int fd;
+		unsigned int stride;
+		unsigned int offset;
+		unsigned int size;
+	};
+
+	void map();
+
+	int flags_;
+	off_t bufferLength_;
+	bool mapped_;
+	std::vector<PlaneInfo> planeInfo_;
+};
+
+CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+			       buffer_handle_t camera3Buffer,
+			       PixelFormat pixelFormat,
+			       const Size &size, int flags)
+	: flags_(flags), bufferLength_(-1), mapped_(false)
+{
+	error_ = 0;
+
+	const auto &info = PixelFormatInfo::info(pixelFormat);
+	if (!info.isValid()) {
+		error_ = -EINVAL;
+		LOG(HAL, Error) << "Invalid pixel format: " << pixelFormat;
+		return;
+	}
+
+	if (camera3Buffer->numFds < 1 || camera3Buffer->data[0] < 0) {
+		error_ = -EINVAL;
+		LOG(HAL, Error) << "No valid file descriptor";
+		return;
+	}
+
+	bufferLength_ = lseek(camera3Buffer->data[0], 0, SEEK_END);
+	if (bufferLength_ < 0) {
+		error_ = -errno;
+		LOG(HAL, Error) << "Failed to get buffer length";
+		return;
+	}
+
+	const unsigned int numPlanes = info.numPlanes();
+	planeInfo_.resize(numPlanes);
+
+	/*
+	 * The layout of the planes comes from the mapper: gralloc aligns
+	 * strides and plane offsets as the hardware needs. A plane without
+	 * its own fd shares the last one.
+	 */
+	std::vector<android::ui::PlaneLayout> layouts;
+	android::status_t ret = android::GraphicBufferMapper::get().getPlaneLayouts(
+		camera3Buffer, &layouts);
+	if (ret == android::OK && layouts.size() >= numPlanes) {
+		for (unsigned int i = 0; i < numPlanes; ++i) {
+			int fdIndex = std::min<int>(i, camera3Buffer->numFds - 1);
+			planeInfo_[i].fd = camera3Buffer->data[fdIndex];
+			planeInfo_[i].stride = layouts[i].strideInBytes;
+			planeInfo_[i].offset = layouts[i].offsetInBytes;
+			planeInfo_[i].size = layouts[i].totalSizeInBytes;
+		}
+		return;
+	}
+
+	/* No layout (a BLOB buffer, for instance): contiguous planes */
+	unsigned int offset = 0;
+	for (unsigned int i = 0; i < numPlanes; ++i) {
+		const unsigned int planeSize = info.planeSize(size, i);
+
+		planeInfo_[i].fd = camera3Buffer->data[0];
+		planeInfo_[i].stride = info.stride(size.width, i, 1u);
+		planeInfo_[i].offset = offset;
+		planeInfo_[i].size = planeSize;
+
+		if (bufferLength_ < offset + planeSize) {
+			LOG(HAL, Error) << "Plane " << i << " is out of buffer:"
+					<< " plane offset=" << offset
+					<< ", plane size=" << planeSize
+					<< ", buffer length=" << bufferLength_;
+			return;
+		}
+
+		offset += planeSize;
+	}
+}
+
+CameraBuffer::Private::~Private()
+{
+}
+
+unsigned int CameraBuffer::Private::numPlanes() const
+{
+	return planeInfo_.size();
+}
+
+Span<uint8_t> CameraBuffer::Private::plane(unsigned int plane)
+{
+	if (!mapped_)
+		map();
+	if (!mapped_ || plane >= planes_.size())
+		return {};
+
+	return planes_[plane];
+}
+
+unsigned int CameraBuffer::Private::stride(unsigned int plane) const
+{
+	if (plane >= planeInfo_.size())
+		return 0;
+
+	return planeInfo_[plane].stride;
+}
+
+unsigned int CameraBuffer::Private::offset(unsigned int plane) const
+{
+	if (plane >= planeInfo_.size())
+		return 0;
+
+	return planeInfo_[plane].offset;
+}
+
+unsigned int CameraBuffer::Private::size(unsigned int plane) const
+{
+	if (plane >= planeInfo_.size())
+		return 0;
+
+	return planeInfo_[plane].size;
+}
+
+size_t CameraBuffer::Private::jpegBufferSize(size_t maxJpegBufferSize) const
+{
+	ASSERT(bufferLength_ >= 0);
+
+	return std::min<unsigned int>(bufferLength_, maxJpegBufferSize);
+}
+
+void CameraBuffer::Private::map()
+{
+	/* One mapping per dmabuf, from its start to the end of its last plane */
+	std::map<int, size_t> lengths;
+	for (const auto &info : planeInfo_) {
+		size_t end = info.offset + info.size;
+		lengths[info.fd] = std::max(lengths[info.fd], end);
+	}
+
+	std::map<int, uint8_t *> addresses;
+	for (const auto &[fd, length] : lengths) {
+		void *address = mmap(nullptr, length, flags_, MAP_SHARED, fd, 0);
+		if (address == MAP_FAILED) {
+			error_ = -errno;
+			LOG(HAL, Error) << "Failed to mmap plane";
+			return;
+		}
+		maps_.emplace_back(static_cast<uint8_t *>(address), length);
+		addresses[fd] = static_cast<uint8_t *>(address);
+	}
+
+	planes_.reserve(planeInfo_.size());
+	for (const auto &info : planeInfo_)
+		planes_.emplace_back(addresses[info.fd] + info.offset, info.size);
+
+	mapped_ = true;
+}
+
+PUBLIC_CAMERA_BUFFER_IMPLEMENTATION
