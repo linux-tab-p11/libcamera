@@ -61,6 +61,8 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
 	rescanRatio_ = tuningData["rescanRatio"].get<float>(0.75f);
 	rescanFrames_ = tuningData["rescanFrames"].get<uint32_t>(6);
 	sceneChange_ = tuningData["sceneChange"].get<float>(0.25f);
+	/* Lens position when a scan finds no clear peak: -1 is the lens' minimum */
+	fallbackPosition_ = tuningData["fallbackPosition"].get<int32_t>(-1);
 
 	if (coarseStep_ <= 0 || fineStep_ <= 0 || fineStep_ > coarseStep_) {
 		LOG(IPASoftIspAf, Error) << "Invalid scan steps";
@@ -144,6 +146,22 @@ void Af::startScan(IPAContext &context)
 /* Go from the coarse pass to the fine one, or from the fine pass to the best position */
 void Af::finishPass(IPAContext &context)
 {
+	/*
+	 * A scene without detail, or too dark, gives about the same sharpness
+	 * at every position: the best one is then noise. Rather than focus
+	 * there (often at the macro end), rest the lens at the fallback
+	 * position, near the hyperfocal distance.
+	 */
+	if (state_ == State::Coarse &&
+	    bestSharpness_ - minSharpness_ < bestSharpness_ * kMinPeakRise) {
+		bestPosition_ = fallbackPosition_ >= 0
+				      ? fallbackPosition_
+				      : context.configuration.lens.minPosition;
+		LOG(IPASoftIspAf, Debug) << "No clear peak (" << minSharpness_
+				      << " - " << bestSharpness_ << ")";
+		state_ = State::Fine;
+	}
+
 	if (state_ == State::Coarse) {
 		state_ = State::Fine;
 		step_ = fineStep_;
