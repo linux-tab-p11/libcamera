@@ -92,6 +92,10 @@ CameraHalManager::open(unsigned int id, const hw_module_t *hardwareModule)
 	if (ret)
 		return { nullptr, ret };
 
+	/* The device drives the flash LED while it is open */
+	if (camera->flash())
+		notifyTorch(id, TORCH_MODE_STATUS_NOT_AVAILABLE);
+
 	LOG(HAL, Info) << "Open camera '" << id << "'";
 
 	return { camera, 0 };
@@ -288,4 +292,47 @@ void CameraHalManager::setCallbacks(const camera_module_callbacks_t *callbacks)
 			callbacks_->camera_device_status_change(callbacks_, id,
 								CAMERA_DEVICE_STATUS_PRESENT);
 	}
+}
+
+void CameraHalManager::notifyTorch(unsigned int id, int status)
+{
+	if (!callbacks_ || !callbacks_->torch_mode_status_change)
+		return;
+
+	std::string cameraId = std::to_string(id);
+	callbacks_->torch_mode_status_change(callbacks_, cameraId.c_str(), status);
+}
+
+int CameraHalManager::setTorchMode(unsigned int id, bool enabled)
+{
+	MutexLocker locker(mutex_);
+
+	CameraDevice *camera = cameraDeviceFromHalId(id);
+	if (!camera)
+		return -EINVAL;
+
+	CameraFlash *flash = camera->flash();
+	if (!flash)
+		return -ENOSYS;
+
+	if (camera->isOpen())
+		return -EBUSY;
+
+	int ret = flash->set(enabled);
+	if (ret)
+		return ret;
+
+	notifyTorch(id, enabled ? TORCH_MODE_STATUS_AVAILABLE_ON
+				: TORCH_MODE_STATUS_AVAILABLE_OFF);
+
+	return 0;
+}
+
+void CameraHalManager::cameraClosed(unsigned int id)
+{
+	MutexLocker locker(mutex_);
+
+	CameraDevice *camera = cameraDeviceFromHalId(id);
+	if (camera && camera->flash())
+		notifyTorch(id, TORCH_MODE_STATUS_AVAILABLE_OFF);
 }

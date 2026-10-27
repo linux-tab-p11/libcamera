@@ -255,6 +255,7 @@ cc_library_shared {
         "src/android/camera3_hal.cpp",
         "src/android/camera_capabilities.cpp",
         "src/android/camera_device.cpp",
+        "src/android/camera_flash.cpp",
         "src/android/camera_hal_config.cpp",
         "src/android/camera_hal_manager.cpp",
         "src/android/camera_metadata.cpp",

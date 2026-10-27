@@ -55,6 +55,7 @@ int CameraHalConfig::Private::parseConfigFile(File &file,
 	 *   "camera0 id":
 	 *     location: value
 	 *     rotation: value
+	 *     flash: led name (optional)
 	 *     ...
 	 *
 	 *   "camera1 id":
@@ -105,6 +106,9 @@ int CameraHalConfig::Private::parseCameraConfigData(const std::string &cameraId,
 	/* Parse property "rotation" */
 	if (parseRotation(cameraObject, cameraConfigData))
 		return -EINVAL;
+
+	/* Optional property "flash": the name of the flash LED */
+	cameraConfigData.flash = cameraObject["flash"].get<std::string>("");
 
 	return 0;
 }
