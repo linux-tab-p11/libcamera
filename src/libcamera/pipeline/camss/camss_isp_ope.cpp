@@ -618,10 +618,18 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 	ipa::camss::CamssParams params(mappedIpaBuffers_.at(bufferId).planes()[0]);
 	auto awbGains = params.block<ipa::camss::CamssBlocks::AwbGains>();
 	DebayerParams debayerParams = *sharedParams_;
-	/* Convert gains to 15uQ10 and store */
-	awbGains->r_gain = std::clamp(debayerParams.gains.r(), 0.0f, 31.0f) * 1024;
-	awbGains->g_gain = std::clamp(debayerParams.gains.g(), 0.0f, 31.0f) * 1024;
-	awbGains->b_gain = std::clamp(debayerParams.gains.b(), 0.0f, 31.0f) * 1024;
+	/*
+	 * Convert gains to 15uQ10 and store. The OPE subtracts the black level
+	 * before the gains: scale them back to the full range, as the CPU
+	 * debayer does, or the saturated green stays below the saturated red
+	 * and blue and the highlights turn pink.
+	 */
+	auto gain = [](float g, float black) {
+		return std::clamp(g / std::max(1.0f - black, 0.5f), 0.0f, 31.0f) * 1024;
+	};
+	awbGains->r_gain = gain(debayerParams.gains.r(), debayerParams.blackLevel.r());
+	awbGains->g_gain = gain(debayerParams.gains.g(), debayerParams.blackLevel.g());
+	awbGains->b_gain = gain(debayerParams.gains.b(), debayerParams.blackLevel.b());
 	/* Convert blacklevel to 0-65535 (u16) and store */
 	awbGains->r_sub = debayerParams.blackLevel.r() * 65535;
 	awbGains->g_sub = debayerParams.blackLevel.g() * 65535;
