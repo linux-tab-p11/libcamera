@@ -26,6 +26,7 @@ enum class CamssBlocks : uint16_t {
 	ColorCorrect,
 	Lsc,
 	BpcAbf,
+	Wnr,
 };
 
 namespace details {
@@ -47,6 +48,7 @@ CAMSS_DEFINE_BLOCK_TYPE(ChromaEnh, chroma_enhan, CHROMA_ENHAN);
 CAMSS_DEFINE_BLOCK_TYPE(ColorCorrect, color_correct, COLOR_CORRECT);
 CAMSS_DEFINE_BLOCK_TYPE(Lsc, lsc, LSC);
 CAMSS_DEFINE_BLOCK_TYPE(BpcAbf, bpcabf, BPCABF);
+CAMSS_DEFINE_BLOCK_TYPE(Wnr, wnr, WNR);
 
 struct param_traits {
 	using id_type = CamssBlocks;

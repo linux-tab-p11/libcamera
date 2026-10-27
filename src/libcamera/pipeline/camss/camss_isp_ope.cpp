@@ -722,6 +722,40 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 		std::copy(v.noiseLut.begin(), v.noiseLut.end(), bpc->noise_lut);
 	}
 
+	/* Wavelet noise reduction */
+	if (debayerParams.wnrEnabled) {
+		const DebayerParams::Wnr &v = debayerParams.wnr;
+		auto wnr = params.block<ipa::camss::CamssBlocks::Wnr>();
+
+		wnr.setEnabled(true);
+		wnr->luma_enable = 1;
+		wnr->chroma_enable = 1;
+		for (unsigned int l = 0; l < 3; l++) {
+			wnr->luma_layer_enable[l] = v.lumaLayerEnable[l];
+			wnr->luma_weight[l] = v.lumaWeight[l];
+			wnr->luma_radial_enable[l] = v.lumaRadialEnable[l];
+			wnr->luma_weight_radial_enable[l] = v.lumaWeightRadialEnable[l];
+			wnr->luma_threshold[l] = v.lumaThreshold[l];
+			wnr->luma_noise_inv[l] = v.lumaNoiseInv[l];
+		}
+		for (unsigned int l = 0; l < 4; l++) {
+			wnr->chroma_layer_enable[l] = v.chromaLayerEnable[l];
+			wnr->chroma_weight[l] = v.chromaWeight[l];
+			wnr->chroma_flag[l] = v.chromaFlag[l];
+			wnr->chroma_radial_enable[l] = v.chromaRadialEnable[l];
+			wnr->chroma_weight_radial_enable[l] = v.chromaWeightRadialEnable[l];
+			for (unsigned int c = 0; c < 2; c++) {
+				wnr->chroma_threshold[c][l] = v.chromaThreshold[c][l];
+				wnr->chroma_noise_inv[c][l] = v.chromaNoiseInv[c][l];
+			}
+			wnr->radial_anchor[l] = v.radialAnchor[l];
+			wnr->luma_strength_cf[l] = v.lumaStrengthCf[l];
+			wnr->luma_weight_cf[l] = v.lumaWeightCf[l];
+			wnr->chroma_strength_cf[l] = v.chromaStrengthCf[l];
+			wnr->chroma_weight_cf[l] = v.chromaWeightCf[l];
+		}
+	}
+
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
 
