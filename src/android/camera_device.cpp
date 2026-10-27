@@ -560,6 +560,8 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 
 	/* First handle all non-MJPEG streams. */
 	camera3_stream_t *jpegStream = nullptr;
+	/* YUV streams converted from the RGB of the camera, see below */
+	std::vector<camera3_stream_t *> convertedStreams;
 	for (unsigned int i = 0; i < stream_list->num_streams; ++i) {
 		camera3_stream_t *stream = stream_list->streams[i];
 		Size size(stream->width, stream->height);
@@ -616,6 +618,11 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 		 */
 		stream->usage |= GRALLOC_USAGE_HW_CAMERA_WRITE;
 
+		if (capabilities_.needsYuvConversion(stream->format)) {
+			convertedStreams.push_back(stream);
+			continue;
+		}
+
 		/*
 		 * If a CameraStream with the same size and format as the
 		 * current stream has already been requested, associate the two.
@@ -638,6 +645,66 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 		streamConfig.streams = { { stream, CameraStream::Type::Direct } };
 		streamConfig.config.size = size;
 		streamConfig.config.pixelFormat = format;
+		streamConfigs.push_back(std::move(streamConfig));
+	}
+
+	/*
+	 * A camera without YUV output (software ISP): produce all the YUV
+	 * streams, and the JPEG one, from a single RGB stream, as large as the
+	 * JPEG stream or as the largest YUV stream. The first one gets the
+	 * frames (Internal), the others are Mapped on it; the post-processors
+	 * convert the RGB to YUV, scale it down or encode it.
+	 */
+	/* Set when the converted RGB stream may be adjusted to a larger size */
+	Size convertedBounds;
+	if (!convertedStreams.empty() ||
+	    (jpegStream &&
+	     capabilities_.needsYuvConversion(HAL_PIXEL_FORMAT_YCbCr_420_888))) {
+		/*
+		 * The JPEG encoder does not scale: with a JPEG stream the RGB
+		 * stream has its size. Otherwise it is the smallest size that
+		 * contains all the YUV streams, which the post-processor crops
+		 * to their aspect ratio and scales down.
+		 */
+		Size size;
+		if (jpegStream) {
+			size = Size(jpegStream->width, jpegStream->height);
+		} else {
+			for (camera3_stream_t *s : convertedStreams)
+				size.expandTo(Size(s->width, s->height));
+			convertedBounds = size;
+		}
+
+		for (camera3_stream_t *s : convertedStreams) {
+			if (s->width > size.width || s->height > size.height) {
+				LOG(HAL, Error) << "YUV stream " << s->width << "x"
+						<< s->height << " larger than the "
+						<< size << " it is produced from";
+				return -EINVAL;
+			}
+			s->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
+		}
+
+		Camera3StreamConfig streamConfig;
+		streamConfig.config.size = size;
+		streamConfig.config.pixelFormat = capabilities_.yuvSourceFormat();
+		for (camera3_stream_t *s : convertedStreams)
+			streamConfig.streams.push_back(
+				{ s, streamConfig.streams.empty()
+					     ? CameraStream::Type::Internal
+					     : CameraStream::Type::Mapped });
+		if (jpegStream) {
+			jpegStream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
+			streamConfig.streams.push_back(
+				{ jpegStream, streamConfig.streams.empty()
+						      ? CameraStream::Type::Internal
+						      : CameraStream::Type::Mapped });
+			jpegStream = nullptr;
+		}
+
+		LOG(HAL, Info) << "Adding " << streamConfig.config.toString()
+			       << " for " << streamConfig.streams.size()
+			       << " converted streams";
 		streamConfigs.push_back(std::move(streamConfig));
 	}
 
@@ -723,7 +790,9 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 			 * be used when constructing the subsequent mapped
 			 * streams.
 			 */
-			if (stream.type == CameraStream::Type::Direct)
+			if (stream.type == CameraStream::Type::Direct ||
+			    (!sourceStream &&
+			     stream.type == CameraStream::Type::Internal))
 				sourceStream = &streams_.back();
 		}
 	}
@@ -731,13 +800,39 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
 	switch (config->validate()) {
 	case CameraConfiguration::Valid:
 		break;
-	case CameraConfiguration::Adjusted:
-		LOG(HAL, Info) << "Camera configuration adjusted";
+	case CameraConfiguration::Adjusted: {
+		/*
+		 * Adjustments that keep the size and the pixel format (the
+		 * colour space, for instance) do not change what the Android
+		 * streams get: accept them.
+		 */
+		bool compatible = true;
+		for (const auto &[i, streamConfig] : utils::enumerate(streamConfigs)) {
+			const StreamConfiguration &cfg = config->at(i);
+			if (cfg.pixelFormat != streamConfig.config.pixelFormat)
+				compatible = false;
+			else if (cfg.size == streamConfig.config.size)
+				continue;
+			/* The converted RGB stream may grow: it is cropped */
+			else if (convertedBounds.isNull() ||
+				 cfg.pixelFormat != capabilities_.yuvSourceFormat() ||
+				 cfg.size.width < convertedBounds.width ||
+				 cfg.size.height < convertedBounds.height ||
+				 cfg.size.width > convertedBounds.width * 2 ||
+				 cfg.size.height > convertedBounds.height * 2)
+				compatible = false;
+		}
+
+		LOG(HAL, Info) << "Camera configuration adjusted"
+			       << (compatible ? " (compatible)" : "");
 
 		for (const StreamConfiguration &cfg : *config)
 			LOG(HAL, Info) << " - " << cfg.toString();
 
-		return -EINVAL;
+		if (!compatible)
+			return -EINVAL;
+		break;
+	}
 	case CameraConfiguration::Invalid:
 		LOG(HAL, Info) << "Camera configuration invalid";
 		return -EINVAL;
@@ -805,8 +900,11 @@ int CameraDevice::processControls(Camera3RequestDescriptor *descriptor)
 
 	/* Translate the Android request settings to libcamera controls. */
 	ControlList &controls = descriptor->request_->controls();
+	/* Only translate the controls the camera supports */
+	const ControlInfoMap &supported = camera_->controls();
 	camera_metadata_ro_entry_t entry;
-	if (settings.getEntry(ANDROID_SCALER_CROP_REGION, &entry)) {
+	if (supported.count(&controls::ScalerCrop) &&
+	    settings.getEntry(ANDROID_SCALER_CROP_REGION, &entry)) {
 		const int32_t *data = entry.data.i32;
 		Rectangle cropRegion{ data[0], data[1],
 				      static_cast<unsigned int>(data[2]),
@@ -814,12 +912,14 @@ int CameraDevice::processControls(Camera3RequestDescriptor *descriptor)
 		controls.set(controls::ScalerCrop, cropRegion);
 	}
 
-	if (settings.getEntry(ANDROID_STATISTICS_FACE_DETECT_MODE, &entry)) {
+	if (supported.count(&controls::draft::FaceDetectMode) &&
+	    settings.getEntry(ANDROID_STATISTICS_FACE_DETECT_MODE, &entry)) {
 		const uint8_t *data = entry.data.u8;
 		controls.set(controls::draft::FaceDetectMode, data[0]);
 	}
 
-	if (settings.getEntry(ANDROID_SENSOR_TEST_PATTERN_MODE, &entry)) {
+	if (supported.count(&controls::draft::TestPatternMode) &&
+	    settings.getEntry(ANDROID_SENSOR_TEST_PATTERN_MODE, &entry)) {
 		const int32_t data = *entry.data.i32;
 		int32_t testPatternMode = controls::draft::TestPatternModeOff;
 		switch (data) {

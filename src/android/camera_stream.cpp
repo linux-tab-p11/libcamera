@@ -85,8 +85,11 @@ Stream *CameraStream::stream() const
 int CameraStream::configure()
 {
 	if (type_ == Type::Internal || type_ == Type::Mapped) {
+		const CameraCapabilities *capabilities = cameraDevice_->capabilities();
 		const PixelFormat outFormat =
-			cameraDevice_->capabilities()->toPixelFormat(camera3Stream_->format);
+			capabilities->needsYuvConversion(camera3Stream_->format)
+				? formats::NV12
+				: capabilities->toPixelFormat(camera3Stream_->format);
 		StreamConfiguration output = configuration();
 		output.pixelFormat = outFormat;
 		output.size.width = camera3Stream_->width;
@@ -182,9 +185,20 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 		streamBuffer->fence.reset();
 	}
 
+	/*
+	 * The destination of a YUV conversion is the Android buffer, in NV12
+	 * and at its own size; the other post-processors write what has the
+	 * source's layout.
+	 */
 	const StreamConfiguration &output = configuration();
+	PixelFormat dstFormat = output.pixelFormat;
+	Size dstSize = output.size;
+	if (cameraDevice_->capabilities()->needsYuvConversion(camera3Stream_->format)) {
+		dstFormat = formats::NV12;
+		dstSize = Size(camera3Stream_->width, camera3Stream_->height);
+	}
 	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
-		*streamBuffer->camera3Buffer, output.pixelFormat, output.size,
+		*streamBuffer->camera3Buffer, dstFormat, dstSize,
 		PROT_READ | PROT_WRITE);
 	if (!streamBuffer->dstBuffer->isValid()) {
 		LOG(HAL, Error) << "Failed to create destination buffer";
@@ -221,9 +235,26 @@ FrameBuffer *CameraStream::getBuffer()
 		 * \todo Store a reference to the format of the source stream
 		 * instead of hardcoding.
 		 */
-		auto frameBuffer = allocator_->allocate(HAL_PIXEL_FORMAT_YCBCR_420_888,
+		int halFormat = HAL_PIXEL_FORMAT_YCBCR_420_888;
+		uint32_t usage = camera3Stream_->usage | GRALLOC_USAGE_SW_READ_OFTEN;
+		const PixelFormat &format = configuration().pixelFormat;
+		if (format == formats::XBGR8888 || format == formats::ABGR8888) {
+			/*
+			 * RGB of the software ISP, written and read only by
+			 * the CPU: the usage of the Android stream (texture,
+			 * composer, camera) does not apply and gralloc may
+			 * refuse it for RGB.
+			 */
+			halFormat = format == formats::XBGR8888
+					    ? HAL_PIXEL_FORMAT_RGBX_8888
+					    : HAL_PIXEL_FORMAT_RGBA_8888;
+			usage = GRALLOC_USAGE_SW_READ_OFTEN |
+				GRALLOC_USAGE_SW_WRITE_OFTEN;
+		}
+
+		auto frameBuffer = allocator_->allocate(halFormat,
 							configuration().size,
-							camera3Stream_->usage);
+							usage);
 		allocatedBuffers_.push_back(std::move(frameBuffer));
 		buffers_.emplace_back(allocatedBuffers_.back().get());
 	}

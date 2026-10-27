@@ -602,6 +602,34 @@ int CameraCapabilities::initializeStreamConfigurations()
 			}
 		}
 
+		/*
+		 * A camera without YUV output (the software ISP produces RGB):
+		 * capture the YUV formats in RGB and convert them in the HAL.
+		 */
+		if (!mappedFormat.isValid() &&
+		    (androidFormat == HAL_PIXEL_FORMAT_YCbCr_420_888 ||
+		     androidFormat == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED)) {
+			for (const PixelFormat &pixelFormat :
+			     { formats::XBGR8888, formats::ABGR8888 }) {
+				cfg.pixelFormat = pixelFormat;
+				CameraConfiguration::Status status = cameraConfig->validate();
+				if (status != CameraConfiguration::Invalid &&
+				    cfg.pixelFormat == pixelFormat) {
+					mappedFormat = pixelFormat;
+					break;
+				}
+			}
+
+			if (mappedFormat.isValid()) {
+				yuvConverted_.insert(androidFormat);
+				yuvSourceFormat_ = mappedFormat;
+				LOG(HAL, Info) << "Android format "
+					       << camera3Format.name
+					       << " produced from " << mappedFormat
+					       << " and converted in the HAL";
+			}
+		}
+
 		if (!mappedFormat.isValid()) {
 			/* If the format is not mandatory, skip it. */
 			if (!camera3Format.mandatory)
@@ -661,14 +689,23 @@ int CameraCapabilities::initializeStreamConfigurations()
 			const ControlInfoMap &controls = camera_->controls();
 			const auto frameDurations = controls.find(
 				&controls::FrameDurationLimits);
-			if (frameDurations == controls.end()) {
-				LOG(HAL, Error)
-					<< "Camera does not report frame durations";
-				return -EINVAL;
+			int64_t minFrameDuration;
+			int64_t maxFrameDuration;
+			if (frameDurations != controls.end()) {
+				minFrameDuration = frameDurations->second.min().get<int64_t>() * 1000;
+				maxFrameDuration = frameDurations->second.max().get<int64_t>() * 1000;
+			} else {
+				/*
+				 * The simple pipeline with the software ISP
+				 * does not report frame durations: assume the
+				 * usual 30 fps sensor modes, down to 5 fps.
+				 */
+				LOG(HAL, Warning)
+					<< "Camera does not report frame durations,"
+					<< " assuming 5-30 fps";
+				minFrameDuration = 1e9 / 30;
+				maxFrameDuration = 1e9 / 5;
 			}
-
-			int64_t minFrameDuration = frameDurations->second.min().get<int64_t>() * 1000;
-			int64_t maxFrameDuration = frameDurations->second.max().get<int64_t>() * 1000;
 
 			/*
 			 * Cap min frame duration to 30 FPS with 1% tolerance.
