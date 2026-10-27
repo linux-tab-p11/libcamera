@@ -83,8 +83,6 @@ public:
 	int32_t vblankMin_ = 0;
 	int32_t vblankMax_ = 0;
 	int32_t vblank_ = -1;
-	/* VBLANK to send with the next sensor controls of the IPA */
-	int32_t pendingVblank_ = -1;
 };
 
 class CamssCameraConfiguration : public CameraConfiguration
@@ -538,7 +536,6 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 		std::unordered_map<uint32_t, DelayedControls::ControlParams> params = {
 			{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
 			{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
-			{ V4L2_CID_VBLANK, { delays.vblankDelay, true } },
 		};
 
 		data->delayedCtrls_ =
@@ -606,7 +603,6 @@ void CamssCameraData::updateFrameDurations()
 	IPACameraSensorInfo info{};
 	pixelRate_ = 0;
 	vblank_ = -1;
-	pendingVblank_ = -1;
 
 	const auto vblank = sensor->controls().find(V4L2_CID_VBLANK);
 	if (sensor->sensorInfo(&info) || !info.pixelRate || !info.minLineLength ||
@@ -639,8 +635,7 @@ void CamssCameraData::updateFrameDurations()
 
 /*
  * The shortest frame duration of the requested limits, the highest frame rate:
- * the exposure fits in the frame anyway. It goes to the sensor with the next
- * controls of the IPA, so that the delayed controls stay in step.
+ * the exposure fits in the frame anyway.
  */
 void CamssCameraData::applyFrameDuration(const ControlList &controls)
 {
@@ -658,23 +653,20 @@ void CamssCameraData::applyFrameDuration(const ControlList &controls)
 		return;
 
 	vblank_ = vblank;
-	pendingVblank_ = vblank;
-	LOG(Camss, Debug) << "Frame duration " << duration << " us: VBLANK "
-			  << vblank;
+	/*
+	 * Straight to the sensor: the IPA sends no sensor controls once its
+	 * exposure has settled, so VBLANK could wait for long with them. The
+	 * exposure the IPA sets is clamped by the sensor to the new frame.
+	 */
+	ControlList ctrls(csi_->sensor()->controls());
+	ctrls.set(V4L2_CID_VBLANK, vblank);
+	csi_->sensor()->setControls(&ctrls);
+	LOG(Camss, Info) << "Frame duration " << duration << " us: VBLANK "
+			 << vblank;
 }
 
 void CamssCameraData::setSensorControls(const ControlList &sensorControls)
 {
-	if (pendingVblank_ >= 0) {
-		ControlList ctrls(sensorControls);
-		ctrls.set(V4L2_CID_VBLANK, pendingVblank_);
-		pendingVblank_ = -1;
-		delayedCtrls_->push(ctrls);
-		if (!csi_->supportsFrameStart())
-			csi_->sensor()->setControls(&ctrls);
-		return;
-	}
-
 	delayedCtrls_->push(sensorControls);
 
 	/*
