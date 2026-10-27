@@ -583,6 +583,12 @@ void CamssIspOpe::queueBuffers(Request *request, FrameBuffer *inputBuffer)
 	}
 
 	ipa_->queueRequest(frame, request->controls());
+	/*
+	 * The statistics look for the near grey blocks with the current white
+	 * balance gains, as the CPU debayer does.
+	 */
+	const DebayerParams &current = *sharedParams_;
+	stats_->setWhiteBalance(current.gains, current.blackLevel[1] * 255.0f);
 	stats_->processFrame(frame, 0, input);
 	ipa_->computeParams(frame);
 	/* paramsComputed() will queue all the buffers once the params are known. */
