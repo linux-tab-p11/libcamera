@@ -938,6 +938,17 @@ int CameraDevice::processControls(Camera3RequestDescriptor *descriptor)
 		controls.set(controls::ScalerCrop, cropRegion);
 	}
 
+	/* The frame rate range, as frame durations in microseconds */
+	if (supported.count(&controls::FrameDurationLimits) &&
+	    settings.getEntry(ANDROID_CONTROL_AE_TARGET_FPS_RANGE, &entry)) {
+		const int32_t *fps = entry.data.i32;
+		if (fps[0] > 0 && fps[1] >= fps[0]) {
+			int64_t limits[2] = { 1000000 / fps[1], 1000000 / fps[0] };
+			controls.set(controls::FrameDurationLimits,
+				     Span<const int64_t, 2>(limits));
+		}
+	}
+
 	if (supported.count(&controls::draft::FaceDetectMode) &&
 	    settings.getEntry(ANDROID_STATISTICS_FACE_DETECT_MODE, &entry)) {
 		const uint8_t *data = entry.data.u8;
