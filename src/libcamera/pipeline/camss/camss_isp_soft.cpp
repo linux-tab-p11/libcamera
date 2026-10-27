@@ -14,6 +14,7 @@
 #include <libcamera/request.h>
 #include <libcamera/stream.h>
 
+#include "libcamera/internal/camera_lens.h"
 #include "libcamera/internal/camera_sensor.h"
 #include "libcamera/internal/pipeline_handler.h"
 #include "libcamera/internal/software_isp/software_isp.h"
@@ -61,6 +62,10 @@ CamssIspSoft::CamssIspSoft(PipelineHandler *pipe, const CameraSensor *sensor,
 					  [&](const ControlList &sensorControls) {
 						  setSensorControls.emit(sensorControls);
 					  });
+	swIsp_->setLensControls.connect(this,
+					[&](const ControlList &lensControls) {
+						setLensControls.emit(lensControls);
+					});
 }
 
 CamssIspSoft::~CamssIspSoft() = default;
@@ -177,6 +182,9 @@ int CamssIspSoft::configure(const StreamConfiguration &inputCfg,
 	/* \todo refactor SoftwareIsp to remove the need to pass this */
 	ipa::softisp::IPAConfigInfo configInfo;
 	configInfo.sensorControls = sensor_->controls();
+	CameraLens *lens = const_cast<CameraSensor *>(sensor_)->focusLens();
+	if (lens)
+		configInfo.lensControls = lens->controls();
 
 	return swIsp_->configure(inputCfg, outputCfgs, configInfo, ispControls);
 }

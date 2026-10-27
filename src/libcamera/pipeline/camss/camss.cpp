@@ -25,6 +25,7 @@
 #include <libcamera/stream.h>
 
 #include "libcamera/internal/camera.h"
+#include "libcamera/internal/camera_lens.h"
 #include "libcamera/internal/camera_sensor.h"
 #include "libcamera/internal/camera_sensor_properties.h"
 #include "libcamera/internal/delayed_controls.h"
@@ -58,6 +59,7 @@ public:
 	void statsReady(uint32_t frame, uint32_t statsBufferId);
 	void metadataReady(unsigned int id, const ControlList &metadata);
 	void setSensorControls(const ControlList &sensorControls);
+	void setLensControls(const ControlList &lensControls);
 
 	void queuePendingRequests();
 	void cancelPendingRequests();
@@ -575,6 +577,7 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 			isp->statsReady.connect(data.get(), &CamssCameraData::statsReady);
 			isp->metadataReady.connect(data.get(), &CamssCameraData::metadataReady);
 			isp->setSensorControls.connect(data.get(), &CamssCameraData::setSensorControls);
+			isp->setLensControls.connect(data.get(), &CamssCameraData::setLensControls);
 		}
 
 		/* Create and register the Camera instance. */
@@ -590,6 +593,16 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 	}
 
 	return numCameras != 0;
+}
+
+void CamssCameraData::setLensControls(const ControlList &lensControls)
+{
+	CameraLens *lens = csi_->sensor()->focusLens();
+
+	if (!lens || !lensControls.contains(V4L2_CID_FOCUS_ABSOLUTE))
+		return;
+
+	lens->setFocusPosition(lensControls.get(V4L2_CID_FOCUS_ABSOLUTE).get<int32_t>());
 }
 
 void CamssCameraData::setSensorControls(const ControlList &sensorControls)
