@@ -221,6 +221,14 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
 	if (cameraDevice_->capabilities()->needsYuvConversion(camera3Stream_->format)) {
 		dstFormat = formats::NV12;
 		dstSize = Size(camera3Stream_->width, camera3Stream_->height);
+	} else if (camera3Stream_->format == HAL_PIXEL_FORMAT_BLOB) {
+		/*
+		 * A JPEG buffer is one plane, as long as gralloc made it: with
+		 * the format of the source (NV12) its first plane would end
+		 * before the JPEG blob trailer, written at the buffer's end.
+		 */
+		dstFormat = formats::MJPEG;
+		dstSize = Size(camera3Stream_->width, camera3Stream_->height);
 	}
 	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
 		*streamBuffer->camera3Buffer, dstFormat, dstSize,
