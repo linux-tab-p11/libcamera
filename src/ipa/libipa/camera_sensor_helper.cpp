@@ -932,6 +932,18 @@ public:
 };
 REGISTER_CAMERA_SENSOR_HELPER(CameraSensorHelperOv64a40, "ov64a40")
 
+class CameraSensorHelperOv8856 : public CameraSensorHelper
+{
+public:
+	CameraSensorHelperOv8856()
+	{
+		/* Black level of 64 at 10 bits */
+		blackLevel_ = 4096;
+		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
+	}
+};
+REGISTER_CAMERA_SENSOR_HELPER(CameraSensorHelperOv8856, "ov8856")
+
 class CameraSensorHelperOv8858 : public CameraSensorHelper
 {
 public:
@@ -970,6 +982,18 @@ public:
 	}
 };
 REGISTER_CAMERA_SENSOR_HELPER(CameraSensorHelperOv13858, "ov13858")
+
+class CameraSensorHelperOv13b10 : public CameraSensorHelper
+{
+public:
+	CameraSensorHelperOv13b10()
+	{
+		/* Black level of 64 at 10 bits */
+		blackLevel_ = 4096;
+		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
+	}
+};
+REGISTER_CAMERA_SENSOR_HELPER(CameraSensorHelperOv13b10, "ov13b10")
 
 class CameraSensorHelperVd55g1 : public CameraSensorHelper
 {
