@@ -6,6 +6,7 @@ soft_simple_ipa_algorithms = files([
     'awb.cpp',
     'agc.cpp',
     'blc.cpp',
+    'bpcabf.cpp',
     'ccm.cpp',
     'lsc.cpp',
     'pdpixels.cpp',
