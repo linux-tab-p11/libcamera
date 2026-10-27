@@ -18,6 +18,7 @@
 #include <libcamera/stream.h>
 
 #include "libcamera/internal/camera_manager.h"
+#include "libcamera/internal/camera_lens.h"
 #include "libcamera/internal/camera_sensor.h"
 #include "libcamera/internal/device_enumerator.h"
 #include "libcamera/internal/dma_buf_allocator.h"
@@ -138,6 +139,10 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 					[&](const ControlList &sensorControls) {
 						setSensorControls.emit(sensorControls);
 					});
+	ipa_->setLensControls.connect(this,
+				      [&](const ControlList &lensControls) {
+					      setLensControls.emit(lensControls);
+				      });
 }
 
 CamssIspOpe::~CamssIspOpe()
@@ -453,6 +458,9 @@ int CamssIspOpe::configure(const StreamConfiguration &inputCfg,
 	}
 
 	configInfo.sensorControls = sensor_->controls();
+	CameraLens *lens = const_cast<CameraSensor *>(sensor_)->focusLens();
+	if (lens)
+		configInfo.lensControls = lens->controls();
 
 	return ipa_->configure(configInfo, ispControls);
 }
