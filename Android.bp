@@ -228,6 +228,7 @@ cc_library_shared {
         "src/ipa/soft/algorithms/ccm.cpp",
         "src/ipa/soft/algorithms/lsc.cpp",
         "src/ipa/soft/algorithms/pdpixels.cpp",
+        "src/ipa/soft/algorithms/wnr.cpp",
         "src/ipa/soft/ipa_context.cpp",
         "src/ipa/soft/soft_simple.cpp",
     ],
