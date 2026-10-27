@@ -24,6 +24,8 @@
 #include <libcamera/property_ids.h>
 #include <libcamera/stream.h>
 
+#include <libcamera/ipa/core_ipa_interface.h>
+
 #include "libcamera/internal/camera.h"
 #include "libcamera/internal/camera_lens.h"
 #include "libcamera/internal/camera_sensor.h"
@@ -64,6 +66,9 @@ public:
 	void queuePendingRequests();
 	void cancelPendingRequests();
 
+	void updateFrameDurations();
+	void applyFrameDuration(const ControlList &controls);
+
 	std::unique_ptr<CamssCsiCamera> csi_;
 	std::unique_ptr<CamssIsp> processedIsp_;
 	std::unique_ptr<CamssIsp> rawIsp_;
@@ -74,6 +79,16 @@ public:
 
 	/* Requests for which no buffer has been queued to the CSI receiver yet. */
 	std::queue<Request *> pendingRequests_;
+
+	/* Frame timing of the configured sensor mode, for the frame durations */
+	uint64_t pixelRate_ = 0;
+	uint32_t lineLength_ = 0;
+	uint32_t outputHeight_ = 0;
+	int32_t vblankMin_ = 0;
+	int32_t vblankMax_ = 0;
+	int32_t vblank_ = -1;
+	/* VBLANK to send with the next sensor controls of the IPA */
+	int32_t pendingVblank_ = -1;
 };
 
 class CamssCameraConfiguration : public CameraConfiguration
@@ -354,8 +369,14 @@ int PipelineHandlerCamss::configure(Camera *camera, CameraConfiguration *c)
 	else
 		data->isp_ = data->processedIsp_.get();
 
-	return data->isp_->configure(config->csiConfig_, config->ispConfig_,
-				     &data->controlInfo_);
+	ret = data->isp_->configure(config->csiConfig_, config->ispConfig_,
+				    &data->controlInfo_);
+	if (ret)
+		return ret;
+
+	data->updateFrameDurations();
+
+	return 0;
 }
 
 int PipelineHandlerCamss::exportFrameBuffers(Camera *camera, Stream *stream,
@@ -504,6 +525,7 @@ int PipelineHandlerCamss::queueRequestDevice(Camera *camera, Request *request)
 {
 	CamssCameraData *data = cameraData(camera);
 
+	data->applyFrameDuration(request->controls());
 	data->pendingRequests_.push(request);
 	data->queuePendingRequests();
 
@@ -540,6 +562,7 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 		std::unordered_map<uint32_t, DelayedControls::ControlParams> params = {
 			{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
 			{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
+			{ V4L2_CID_VBLANK, { delays.vblankDelay, true } },
 		};
 
 		data->delayedCtrls_ =
@@ -605,8 +628,85 @@ void CamssCameraData::setLensControls(const ControlList &lensControls)
 	lens->setFocusPosition(lensControls.get(V4L2_CID_FOCUS_ABSOLUTE).get<int32_t>());
 }
 
+/*
+ * Expose the frame durations of the configured sensor mode, from its pixel
+ * rate, line length and frame length range (the vertical blanking).
+ */
+void CamssCameraData::updateFrameDurations()
+{
+	CameraSensor *sensor = csi_->sensor();
+	IPACameraSensorInfo info{};
+	pixelRate_ = 0;
+	vblank_ = -1;
+	pendingVblank_ = -1;
+
+	const auto vblank = sensor->controls().find(V4L2_CID_VBLANK);
+	if (sensor->sensorInfo(&info) || !info.pixelRate || !info.minLineLength ||
+	    vblank == sensor->controls().end())
+		return;
+
+	pixelRate_ = info.pixelRate;
+	lineLength_ = info.minLineLength;
+	outputHeight_ = info.outputSize.height;
+	vblankMin_ = vblank->second.min().get<int32_t>();
+	vblankMax_ = vblank->second.max().get<int32_t>();
+
+	auto duration = [&](uint32_t frameLength) {
+		return static_cast<int64_t>(static_cast<uint64_t>(lineLength_) *
+					    frameLength * 1000000 / pixelRate_);
+	};
+	int64_t minDuration = duration(outputHeight_ + vblankMin_);
+	int64_t maxDuration = duration(outputHeight_ + vblankMax_);
+
+	ControlInfoMap::Map map;
+	for (const auto &[id, ctrlInfo] : controlInfo_)
+		map.emplace(id, ctrlInfo);
+	map[&controls::FrameDurationLimits] = ControlInfo(minDuration, maxDuration,
+							  minDuration);
+	controlInfo_ = ControlInfoMap(std::move(map), controls::controls);
+
+	LOG(Camss, Debug) << "Frame durations " << minDuration << " - "
+			  << maxDuration << " us";
+}
+
+/*
+ * The shortest frame duration of the requested limits, the highest frame rate:
+ * the exposure fits in the frame anyway. It goes to the sensor with the next
+ * controls of the IPA, so that the delayed controls stay in step.
+ */
+void CamssCameraData::applyFrameDuration(const ControlList &controls)
+{
+	const auto &limits = controls.get(controls::FrameDurationLimits);
+	if (!limits || !pixelRate_)
+		return;
+
+	int64_t duration = std::max<int64_t>((*limits)[0], 1);
+	uint64_t frameLength = static_cast<uint64_t>(duration) * pixelRate_ /
+			       (static_cast<uint64_t>(lineLength_) * 1000000);
+	int32_t vblank = std::clamp<int64_t>(static_cast<int64_t>(frameLength) -
+						     outputHeight_,
+					     vblankMin_, vblankMax_);
+	if (vblank == vblank_)
+		return;
+
+	vblank_ = vblank;
+	pendingVblank_ = vblank;
+	LOG(Camss, Debug) << "Frame duration " << duration << " us: VBLANK "
+			  << vblank;
+}
+
 void CamssCameraData::setSensorControls(const ControlList &sensorControls)
 {
+	if (pendingVblank_ >= 0) {
+		ControlList ctrls(sensorControls);
+		ctrls.set(V4L2_CID_VBLANK, pendingVblank_);
+		pendingVblank_ = -1;
+		delayedCtrls_->push(ctrls);
+		if (!csi_->supportsFrameStart())
+			csi_->sensor()->setControls(&ctrls);
+		return;
+	}
+
 	delayedCtrls_->push(sensorControls);
 
 	/*
