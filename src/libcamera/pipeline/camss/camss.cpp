@@ -600,6 +600,10 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 			isp->setLensControls.connect(data.get(), &CamssCameraData::setLensControls);
 		}
 
+		/* The processing ISP computes the parameters of the VFE too */
+		data->processedIsp_->paramsReady.connect(data->csi_.get(),
+							  &CamssCsiCamera::updateParams);
+
 		/* Create and register the Camera instance. */
 		std::set<Stream *> streams = {
 			&data->processedIsp_->outStream_,

@@ -673,6 +673,9 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
+
+	/* Lens shading and the rest of the Bayer processing happen in the VFE */
+	paramsReady.emit(debayerParams);
 	output_->queueBuffer(outputBuffer);
 	input_->queueBuffer(info->rawBuffer);
 }

@@ -19,6 +19,7 @@ namespace libcamera {
 
 class ControlInfoMap;
 class ControlList;
+struct DebayerParams;
 class FrameBuffer;
 struct StreamConfiguration;
 struct V4L2DeviceFormat;
@@ -59,6 +60,8 @@ public:
 	Signal<uint32_t, const ControlList &> metadataReady;
 	Signal<const ControlList &> setSensorControls;
 	Signal<const ControlList &> setLensControls;
+	/* Parameters computed for a frame, for the processing upstream (VFE) */
+	Signal<const DebayerParams &> paramsReady;
 	Stream outStream_;
 };
 

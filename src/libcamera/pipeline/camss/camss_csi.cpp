@@ -12,6 +12,7 @@
 
 #include "camss_csi.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string.h>
 #include <limits>
@@ -19,6 +20,8 @@
 #include <linux/media-bus-format.h>
 
 #include <libcamera/base/utils.h>
+
+#include <libcamera/ipa/core_ipa_interface.h>
 
 #include <libcamera/formats.h>
 #include <libcamera/geometry.h>
@@ -29,9 +32,11 @@
 #include "libcamera/internal/camera_sensor.h"
 #include "libcamera/internal/framebuffer.h"
 #include "libcamera/internal/media_device.h"
+#include "libcamera/internal/software_isp/debayer_params.h"
 #include "libcamera/internal/v4l2_subdevice.h"
 
 #include "camss_isp.h"
+#include "camss_params.h"
 #include "camss_util.h"
 
 namespace libcamera {
@@ -323,6 +328,18 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 	if (ret)
 		return ret;
 
+	/* Geometry to map the lens shading grids to the image */
+	transform_ = transform;
+	bayerOrder_ = BayerFormat::fromMbusCode(sensorFormat.code).order;
+	IPACameraSensorInfo sensorInfo;
+	if (!sensor_->sensorInfo(&sensorInfo)) {
+		analogCrop_ = sensorInfo.analogCrop;
+		activeArea_ = sensorInfo.activeArea.size();
+	} else {
+		analogCrop_ = Rectangle(sensorFormat.size);
+		activeArea_ = sensorFormat.size;
+	}
+
 	for (auto &link : links_) {
 		if (!(link.link->flags() & MEDIA_LNK_FL_ENABLED)) {
 			ret = link.link->setEnabled(true);
@@ -391,8 +408,13 @@ int CamssCsiCamera::start()
 	for (std::unique_ptr<FrameBuffer> &buffer : buffers_)
 		availableBuffers_.push(buffer.get());
 
+	ret = startParams();
+	if (ret)
+		LOG(Camss, Warning) << "VFE parameters unavailable: " << strerror(-ret);
+
 	ret = output_->streamOn();
 	if (ret) {
+		stopParams();
 		freeBuffers();
 		return ret;
 	}
@@ -405,7 +427,148 @@ void CamssCsiCamera::stop()
 	if (output_->streamOff())
 		LOG(Camss, Error) << "CamssCsi stream off failed";
 
+	stopParams();
 	freeBuffers();
+}
+
+int CamssCsiCamera::startParams()
+{
+	if (!params_)
+		return 0;
+
+	int ret = params_->allocateBuffers(kParamsBufferCount, &paramsBuffers_);
+	if (ret < 0)
+		return ret;
+
+	for (std::unique_ptr<FrameBuffer> &buffer : paramsBuffers_) {
+		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::ReadWrite);
+		if (!map.isValid()) {
+			stopParams();
+			return -ENOMEM;
+		}
+		paramsMaps_.emplace(buffer.get(), std::move(map));
+		freeParamsBuffers_.push(buffer.get());
+	}
+
+	ret = params_->streamOn();
+	if (ret) {
+		stopParams();
+		return ret;
+	}
+
+	lastLsc_.clear();
+	return 0;
+}
+
+void CamssCsiCamera::stopParams()
+{
+	if (!params_)
+		return;
+
+	params_->streamOff();
+	freeParamsBuffers_ = {};
+	paramsMaps_.clear();
+	paramsBuffers_.clear();
+	params_->releaseBuffers();
+}
+
+void CamssCsiCamera::paramsBufferReady(FrameBuffer *buffer)
+{
+	freeParamsBuffers_.push(buffer);
+}
+
+/**
+ * \brief Send the ISP parameters of the VFE that changed
+ * \param[in] params The parameters computed by the IPA
+ *
+ * The lens shading grids of the IPA span the pixel array in the native
+ * orientation of the sensor, with the R, Gr, Gb and B channels. The VFE
+ * wants a mesh spanning the image out of the sensor, with positional
+ * channels: sample the grids at the nodes of the mesh, through the analogue
+ * crop and the flips of the sensor.
+ */
+void CamssCsiCamera::updateParams(const DebayerParams &params)
+{
+	if (!params_ || paramsBuffers_.empty() || !params.lscEnabled ||
+	    params.lscGridWidth < 2 || params.lscGridHeight < 2)
+		return;
+
+	constexpr unsigned int meshW = CAMSS_LSC_MESH_WIDTH;
+	constexpr unsigned int meshH = CAMSS_LSC_MESH_HEIGHT;
+	const unsigned int gridW = params.lscGridWidth;
+	const unsigned int gridH = params.lscGridHeight;
+	const bool hflip = !!(transform_ & Transform::HFlip);
+	const bool vflip = !!(transform_ & Transform::VFlip);
+
+	/* IPA channel (R, Gr, Gb, B) of each 2x2 position */
+	static constexpr unsigned int R = 0, Gr = 1, Gb = 2, B = 3;
+	unsigned int channel[4];
+	switch (bayerOrder_) {
+	case BayerFormat::BGGR:
+		channel[0] = B; channel[1] = Gb; channel[2] = Gr; channel[3] = R;
+		break;
+	case BayerFormat::GBRG:
+		channel[0] = Gb; channel[1] = B; channel[2] = R; channel[3] = Gr;
+		break;
+	case BayerFormat::GRBG:
+		channel[0] = Gr; channel[1] = R; channel[2] = B; channel[3] = Gb;
+		break;
+	case BayerFormat::RGGB:
+	default:
+		channel[0] = R; channel[1] = Gr; channel[2] = Gb; channel[3] = B;
+		break;
+	}
+
+	std::vector<uint16_t> lsc(4 * meshW * meshH + 1);
+	for (unsigned int y = 0; y < meshH; y++) {
+		float fy = static_cast<float>(y) / (meshH - 1);
+		if (vflip)
+			fy = 1.0f - fy;
+		float py = (analogCrop_.y + fy * analogCrop_.height) / activeArea_.height;
+		float gy = std::clamp(py, 0.0f, 1.0f) * (gridH - 1);
+		unsigned int y0 = std::min(static_cast<unsigned int>(gy), gridH - 2);
+		float wy = gy - y0;
+
+		for (unsigned int x = 0; x < meshW; x++) {
+			float fx = static_cast<float>(x) / (meshW - 1);
+			if (hflip)
+				fx = 1.0f - fx;
+			float px = (analogCrop_.x + fx * analogCrop_.width) / activeArea_.width;
+			float gx = std::clamp(px, 0.0f, 1.0f) * (gridW - 1);
+			unsigned int x0 = std::min(static_cast<unsigned int>(gx), gridW - 2);
+			float wx = gx - x0;
+
+			for (unsigned int pos = 0; pos < 4; pos++) {
+				const auto &g = params.lscGains[channel[pos]];
+				float v = (g[y0 * gridW + x0] * (1 - wx) + g[y0 * gridW + x0 + 1] * wx) * (1 - wy) +
+					  (g[(y0 + 1) * gridW + x0] * (1 - wx) + g[(y0 + 1) * gridW + x0 + 1] * wx) * wy;
+				lsc[pos * meshW * meshH + y * meshW + x] =
+					std::clamp(std::lround(v * 1024.0f), 0L, 0x1fffL);
+			}
+		}
+	}
+	lsc.back() = std::clamp(std::lround(params.blackLevel.g() * 65535.0f), 0L, 65535L);
+
+	if (lsc == lastLsc_ || freeParamsBuffers_.empty())
+		return;
+
+	FrameBuffer *buffer = freeParamsBuffers_.front();
+	ipa::camss::CamssParams vfeParams(paramsMaps_.at(buffer).planes()[0]);
+	auto block = vfeParams.block<ipa::camss::CamssBlocks::Lsc>();
+	block->black_level = lsc.back();
+	for (unsigned int pos = 0; pos < 4; pos++)
+		std::copy_n(&lsc[pos * meshW * meshH], meshW * meshH, block->gain[pos]);
+
+	buffer->_d()->metadata().planes()[0].bytesused = vfeParams.bytesused();
+	if (params_->queueBuffer(buffer))
+		return;
+
+	freeParamsBuffers_.pop();
+	lastLsc_ = std::move(lsc);
+
+	LOG(Camss, Debug)
+		<< "VFE lens shading: centre " << block->gain[0][6 * meshW + 8]
+		<< ", corner " << block->gain[0][0] << " (Q10)";
 }
 
 FrameBuffer *CamssCsiCamera::queueBuffer(Request *request, FrameBuffer *rawBuffer)
@@ -622,6 +785,9 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 			cam->params_ = std::make_unique<V4L2VideoDevice>(paramsEnt);
 			if (cam->params_->open())
 				cam->params_.reset();
+			else
+				cam->params_->bufferReady.connect(cam.get(),
+								  &CamssCsiCamera::paramsBufferReady);
 		}
 	}
 
