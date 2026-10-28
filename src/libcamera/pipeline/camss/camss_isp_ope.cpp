@@ -797,6 +797,18 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 		std::copy(debayerParams.gtmGain.begin(), debayerParams.gtmGain.end(), gtm->gain);
 	}
 
+	/* Local tone mapping */
+	if (debayerParams.ltmEnabled) {
+		const DebayerParams::Ltm &v = debayerParams.ltm;
+		auto ltm = params.block<ipa::camss::CamssBlocks::Ltm>();
+
+		ltm.setEnabled(true);
+		ltm->flags = v.flags;
+		std::copy(v.rgb2y.begin(), v.rgb2y.end(), ltm->rgb2y);
+		std::copy(v.ipCfg.begin(), v.ipCfg.end(), ltm->ip_cfg);
+		std::copy(v.lut.begin(), v.lut.end(), ltm->lut);
+	}
+
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
 
