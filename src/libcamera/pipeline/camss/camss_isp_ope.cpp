@@ -835,6 +835,14 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 	}
 
 	/* Global tone mapping */
+	if (debayerParams.csmceEnabled) {
+		auto csmce = params.block<ipa::camss::CamssBlocks::Csmce>();
+
+		csmce.setEnabled(true);
+		std::copy(debayerParams.csmceCfg.begin(), debayerParams.csmceCfg.end(),
+			  csmce->cfg);
+	}
+
 	if (debayerParams.gtmEnabled) {
 		auto gtm = params.block<ipa::camss::CamssBlocks::Gtm>();
 
