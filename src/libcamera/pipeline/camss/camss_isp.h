@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <linux/camss-config.h>
+
 #include <stdint.h>
 #include <vector>
 
@@ -45,6 +47,8 @@ public:
 
 	virtual void processStats(const uint32_t frame, const uint32_t statsBufferId,
 				  const ControlList &sensorControls) = 0;
+	/* Statistics of the VFE, when it computes them */
+	virtual void vfeStatsReady([[maybe_unused]] const camss_stats_tfe &stats) {}
 
 	virtual int start() = 0;
 	virtual void stop() = 0;
