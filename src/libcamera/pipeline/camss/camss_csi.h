@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include <linux/qcom-camss-config.h>
+
 #include <map>
 #include <memory>
 #include <queue>
@@ -71,6 +73,8 @@ public:
 	V4L2VideoDevice *params() { return params_.get(); }
 	bool pixelPath() const { return pixelPath_; }
 	void updateParams(const DebayerParams &params);
+	/* Statistics of each frame of the pixel path, computed by the VFE */
+	Signal<const camss_stats_tfe &> statsReady;
 
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
@@ -113,10 +117,14 @@ private:
 	int startParams();
 	void stopParams();
 	void paramsBufferReady(FrameBuffer *buffer);
+	int startStats();
+	void stopStats();
+	void statsBufferReady(FrameBuffer *buffer);
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
 	std::unique_ptr<V4L2VideoDevice> params_;
+	std::unique_ptr<V4L2VideoDevice> stats_;
 	bool pixelPath_ = false;
 
 	/* ISP parameters of the VFE */
@@ -125,6 +133,11 @@ private:
 	std::map<FrameBuffer *, MappedFrameBuffer> paramsMaps_;
 	std::queue<FrameBuffer *> freeParamsBuffers_;
 	std::vector<uint16_t> lastLsc_;
+
+	/* Statistics of the VFE */
+	static constexpr unsigned int kStatsBufferCount = 4;
+	std::vector<std::unique_ptr<FrameBuffer>> statsBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> statsMaps_;
 	Transform transform_ = Transform::Identity;
 	BayerFormat::Order bayerOrder_ = BayerFormat::RGGB;
 	Rectangle analogCrop_;

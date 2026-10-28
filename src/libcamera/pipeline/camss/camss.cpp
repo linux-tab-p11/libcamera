@@ -603,6 +603,8 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 		/* The processing ISP computes the parameters of the VFE too */
 		data->processedIsp_->paramsReady.connect(data->csi_.get(),
 							  &CamssCsiCamera::updateParams);
+		data->csi_->statsReady.connect(data->processedIsp_.get(),
+					      &CamssIsp::vfeStatsReady);
 
 		/* Create and register the Camera instance. */
 		std::set<Stream *> streams = {

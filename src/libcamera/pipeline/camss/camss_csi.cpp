@@ -412,8 +412,13 @@ int CamssCsiCamera::start()
 	if (ret)
 		LOG(Camss, Warning) << "VFE parameters unavailable: " << strerror(-ret);
 
+	ret = startStats();
+	if (ret)
+		LOG(Camss, Warning) << "VFE statistics unavailable: " << strerror(-ret);
+
 	ret = output_->streamOn();
 	if (ret) {
+		stopStats();
 		stopParams();
 		freeBuffers();
 		return ret;
@@ -427,8 +432,72 @@ void CamssCsiCamera::stop()
 	if (output_->streamOff())
 		LOG(Camss, Error) << "CamssCsi stream off failed";
 
+	stopStats();
 	stopParams();
 	freeBuffers();
+}
+
+int CamssCsiCamera::startStats()
+{
+	if (!stats_)
+		return 0;
+
+	int ret = stats_->allocateBuffers(kStatsBufferCount, &statsBuffers_);
+	if (ret < 0)
+		return ret;
+
+	for (std::unique_ptr<FrameBuffer> &buffer : statsBuffers_) {
+		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::Read);
+		if (!map.isValid() || map.planes()[0].size() < sizeof(camss_stats_tfe)) {
+			stopStats();
+			return -ENOMEM;
+		}
+		statsMaps_.emplace(buffer.get(), std::move(map));
+	}
+
+	for (std::unique_ptr<FrameBuffer> &buffer : statsBuffers_) {
+		ret = stats_->queueBuffer(buffer.get());
+		if (ret) {
+			stopStats();
+			return ret;
+		}
+	}
+
+	ret = stats_->streamOn();
+	if (ret) {
+		stopStats();
+		return ret;
+	}
+
+	return 0;
+}
+
+void CamssCsiCamera::stopStats()
+{
+	if (!stats_)
+		return;
+
+	stats_->streamOff();
+	statsMaps_.clear();
+	statsBuffers_.clear();
+	stats_->releaseBuffers();
+}
+
+void CamssCsiCamera::statsBufferReady(FrameBuffer *buffer)
+{
+	if (buffer->metadata().status != FrameMetadata::FrameSuccess)
+		return;
+
+	auto it = statsMaps_.find(buffer);
+	if (it == statsMaps_.end())
+		return;
+
+	const auto *stats =
+		reinterpret_cast<const camss_stats_tfe *>(it->second.planes()[0].data());
+	if (stats->flags)
+		statsReady.emit(*stats);
+
+	stats_->queueBuffer(buffer);
 }
 
 int CamssCsiCamera::startParams()
@@ -778,6 +847,17 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 	const std::string &vfeName = vfe->name();
 	if (vfeName.size() > 4 && vfeName.compare(vfeName.size() - 4, 4, "_pix") == 0) {
 		cam->pixelPath_ = true;
+
+		std::string statsName = vfeName.substr(0, vfeName.size() - 4) + "_stats";
+		MediaEntity *statsEnt = camssMediaDev_->getEntityByName(statsName);
+		if (statsEnt) {
+			cam->stats_ = std::make_unique<V4L2VideoDevice>(statsEnt);
+			if (cam->stats_->open())
+				cam->stats_.reset();
+			else
+				cam->stats_->bufferReady.connect(cam.get(),
+								 &CamssCsiCamera::statsBufferReady);
+		}
 
 		std::string paramsName = vfeName.substr(0, vfeName.size() - 4) + "_params";
 		MediaEntity *paramsEnt = camssMediaDev_->getEntityByName(paramsName);
