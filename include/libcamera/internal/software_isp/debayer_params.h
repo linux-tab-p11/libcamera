@@ -141,6 +141,15 @@ struct DebayerParams {
 	};
 	bool asfEnabled = false;
 	Asf asf = {};
+
+	/*
+	 * Global tone mapping of the hardware ISPs that have one (the OPE of
+	 * the Qualcomm CAMSS): gains (Q10) at the knots of the input levels.
+	 * The CPU debayer ignores it.
+	 */
+	static constexpr unsigned int kGtmKnots = 65;
+	bool gtmEnabled = false;
+	std::array<uint16_t, kGtmKnots> gtmGain = {};
 };
 
 } /* namespace libcamera */

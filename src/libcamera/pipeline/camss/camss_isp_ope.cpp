@@ -787,6 +787,14 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 			std::copy(v.lut[i].begin(), v.lut[i].end(), asf->lut[i]);
 	}
 
+	/* Global tone mapping */
+	if (debayerParams.gtmEnabled) {
+		auto gtm = params.block<ipa::camss::CamssBlocks::Gtm>();
+
+		gtm.setEnabled(true);
+		std::copy(debayerParams.gtmGain.begin(), debayerParams.gtmGain.end(), gtm->gain);
+	}
+
 	info->paramBuffer->_d()->metadata().planes()[0].bytesused = params.bytesused();
 	params_->queueBuffer(info->paramBuffer);
 
