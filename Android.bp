@@ -232,6 +232,7 @@ cc_library_shared {
         "src/ipa/softisp/algorithms/asf.cpp",
         "src/ipa/softisp/algorithms/gtm.cpp",
         "src/ipa/softisp/algorithms/ltm.cpp",
+        "src/ipa/softisp/algorithms/flicker.cpp",
         "src/ipa/softisp/ipa_context.cpp",
         "src/ipa/softisp/softisp.cpp",
     ],
