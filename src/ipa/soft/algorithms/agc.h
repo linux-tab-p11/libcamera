@@ -25,6 +25,7 @@ public:
 		     ControlList &metadata) override;
 
 private:
+	void avoidFlicker(IPAContext &context, int32_t &exposure, double &again);
 	void updateExposure(IPAContext &context, IPAFrameContext &frameContext, double exposureMSV);
 };
 

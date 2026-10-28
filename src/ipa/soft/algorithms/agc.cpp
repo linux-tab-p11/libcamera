@@ -115,6 +115,8 @@ void Agc::updateExposure(IPAContext &context, IPAFrameContext &frameContext, dou
 	again = std::clamp(again, context.configuration.agc.againMin,
 			   context.configuration.agc.againMax);
 
+	avoidFlicker(context, exposure, again);
+
 	context.activeState.agc.exposure = exposure;
 	context.activeState.agc.again = again;
 
@@ -122,6 +124,34 @@ void Agc::updateExposure(IPAContext &context, IPAFrameContext &frameContext, dou
 		<< "exposureMSV " << exposureMSV
 		<< " error " << error << " factor " << factor
 		<< " exp " << exposure << " again " << again;
+}
+
+/*
+ * With the flicker of the lights known, take the exposure time in whole
+ * periods of the flicker (when it lasts at least one), and make up the
+ * total exposure with the gain. The control loop above changes the total,
+ * which keeps moving in steps of the exposure or the gain.
+ */
+void Agc::avoidFlicker(IPAContext &context, int32_t &exposure, double &again)
+{
+	const auto &agc = context.configuration.agc;
+	const utils::Duration period = context.activeState.flicker.period;
+
+	if (period <= utils::Duration(0) || !agc.lineDuration)
+		return;
+
+	const int32_t periodLines = static_cast<int32_t>(period / agc.lineDuration);
+	const double total = exposure * again;
+
+	if (periodLines <= 0 || total < periodLines * agc.againMin ||
+	    agc.exposureMax < periodLines)
+		return;
+
+	const int32_t periods = std::clamp(static_cast<int32_t>(total / periodLines / agc.againMin),
+					   1, agc.exposureMax / periodLines);
+
+	exposure = periods * periodLines;
+	again = std::clamp(total / exposure, agc.againMin, agc.againMax);
 }
 
 void Agc::process(IPAContext &context,
