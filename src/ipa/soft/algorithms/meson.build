@@ -12,4 +12,5 @@ soft_simple_ipa_algorithms = files([
     'pdpixels.cpp',
     'wnr.cpp',
     'asf.cpp',
+    'gtm.cpp',
 ])
