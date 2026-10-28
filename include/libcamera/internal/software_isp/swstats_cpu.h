@@ -49,6 +49,8 @@ public:
 	bool isValid() const { return sharedStats_.fd().isValid(); }
 
 	const SharedFD &getStatsFD() { return sharedStats_.fd(); }
+	/* The statistics shared with the IPA, for the pipelines that refine them */
+	SwIspStats &sharedStats() { return *sharedStats_; }
 
 	const Size &patternSize() { return patternSize_; }
 
