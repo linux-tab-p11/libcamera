@@ -128,6 +128,15 @@ struct DebayerParams {
 	std::array<uint16_t, kGtmKnots> gtmGain = {};
 
 	/*
+	 * Chroma suppression and memory colours of the hardware ISPs that have
+	 * them (the CSMCE module of the Qualcomm OPE): its configuration
+	 * registers. The CPU debayer ignores them.
+	 */
+	static constexpr unsigned int kCsmceRegs = 12;
+	bool csmceEnabled = false;
+	std::array<uint32_t, kCsmceRegs> csmceCfg = {};
+
+	/*
 	 * Local tone mapping of the hardware ISPs that have one (the OPE of
 	 * the Qualcomm CAMSS), in the units of the hardware: module flags,
 	 * RGB to Y weights, interpolation configuration and the packed lookup
