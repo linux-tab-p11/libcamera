@@ -69,6 +69,7 @@ public:
 
 	void paramsComputed(uint32_t frame);
 	void parameterBufferReady(FrameBuffer *f);
+	void opeStatsBufferReady(FrameBuffer *f);
 
 	int start() override;
 	void stop() override;
@@ -116,6 +117,16 @@ private:
 	std::unique_ptr<V4L2VideoDevice> params_;
 	std::unique_ptr<V4L2VideoDevice> input_;
 	std::unique_ptr<V4L2VideoDevice> output_;
+	/* Statistics of the OPE (row sums), optional */
+	std::unique_ptr<V4L2VideoDevice> opeStats_;
+	std::vector<std::unique_ptr<FrameBuffer>> opeStatsBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> opeStatsMaps_;
+	std::vector<FrameBuffer *> opeStatsFree_;
+	std::array<uint32_t, SwIspStats::kRowSumsSize> rowSums_;
+	unsigned int rowSumsCount_ = 0;
+	unsigned int rowSumsLines_ = 0;
+	uint32_t rowSumsSequence_ = 0;
+	uint64_t rowSumsTimestamp_ = 0;
 	std::unique_ptr<ipa::softisp::IPAProxySoftIsp> ipa_;
 	std::vector<std::unique_ptr<FrameBuffer>> paramBuffers_;
 	std::vector<IPABuffer> ipaBuffers_;

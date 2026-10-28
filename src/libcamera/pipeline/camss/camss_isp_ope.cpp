@@ -108,8 +108,18 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 
 	stats_->statsReady.connect(this,
 				   [&](uint32_t frame, uint32_t statsBufferId) {
+					   SwIspStats &stats = stats_->sharedStats();
+
 					   if (vfeStatsValid_)
-						   applyVfeStats(stats_->sharedStats());
+						   applyVfeStats(stats);
+
+					   /* The last row sums of the OPE, of an earlier frame */
+					   stats.rowSumsCount = rowSumsCount_;
+					   stats.rowSumsLines = rowSumsLines_;
+					   stats.rowSumsSequence = rowSumsSequence_;
+					   stats.rowSumsTimestamp = rowSumsTimestamp_;
+					   std::copy(rowSums_.begin(), rowSums_.end(),
+						     stats.rowSums.begin());
 					   statsReady.emit(frame, statsBufferId);
 				   });
 
@@ -237,6 +247,17 @@ int CamssIspOpe::init()
 	output_->bufferReady.connect(this, [&](FrameBuffer *f) {
 		outputBufferReady.emit(f);
 	});
+
+	/* Older kernels have no statistics node */
+	MediaEntity *statsEnt = opeMediaDev_->getEntityByName("ope_stats");
+	if (statsEnt) {
+		opeStats_ = std::make_unique<V4L2VideoDevice>(statsEnt);
+		ret = opeStats_->open();
+		if (ret)
+			return ret;
+
+		opeStats_->bufferReady.connect(this, &CamssIspOpe::opeStatsBufferReady);
+	}
 
 	return 0;
 }
@@ -530,6 +551,25 @@ int CamssIspOpe::allocateBuffers(unsigned int bufferCount)
 		return ret;
 	}
 
+	if (opeStats_) {
+		ret = opeStats_->allocateBuffers(bufferCount, &opeStatsBuffers_);
+		if (ret < 0) {
+			freeBuffers();
+			return ret;
+		}
+
+		for (std::unique_ptr<FrameBuffer> &buffer : opeStatsBuffers_) {
+			MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::Read);
+			if (!map.isValid() ||
+			    map.planes()[0].size() < sizeof(camss_stats_ope)) {
+				freeBuffers();
+				return -ENOMEM;
+			}
+			opeStatsMaps_.emplace(buffer.get(), std::move(map));
+			opeStatsFree_.push_back(buffer.get());
+		}
+	}
+
 	/* Map buffers to the IPA. */
 	unsigned int ipaBufferId = 1;
 
@@ -568,6 +608,13 @@ void CamssIspOpe::freeBuffers()
 	ipaBuffers_.clear();
 	paramBuffers_.clear();
 	params_->releaseBuffers();
+	if (opeStats_) {
+		opeStatsFree_.clear();
+		opeStatsMaps_.clear();
+		opeStatsBuffers_.clear();
+		opeStats_->releaseBuffers();
+	}
+	rowSumsCount_ = 0;
 	output_->releaseBuffers();
 	input_->releaseBuffers();
 
@@ -812,6 +859,11 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 
 	/* Lens shading and the rest of the Bayer processing happen in the VFE */
 	paramsReady.emit(debayerParams);
+	if (opeStats_ && !opeStatsFree_.empty()) {
+		FrameBuffer *statsBuffer = opeStatsFree_.back();
+		opeStatsFree_.pop_back();
+		opeStats_->queueBuffer(statsBuffer);
+	}
 	output_->queueBuffer(outputBuffer);
 	input_->queueBuffer(info->rawBuffer);
 }
@@ -825,6 +877,37 @@ void CamssIspOpe::parameterBufferReady(FrameBuffer *f)
 	info->paramDequeued = true;
 
 	paramBufferReady.emit(f);
+}
+
+/* Keep the profile of the rows, the mean of the regions of each row */
+void CamssIspOpe::opeStatsBufferReady(FrameBuffer *f)
+{
+	auto it = opeStatsMaps_.find(f);
+	if (it == opeStatsMaps_.end())
+		return;
+
+	if (f->metadata().status == FrameMetadata::FrameSuccess) {
+		const auto *stats =
+			reinterpret_cast<const camss_stats_ope *>(it->second.planes()[0].data());
+
+		if (stats->flags & CAMSS_STATS_FL_RS) {
+			const unsigned int rows = std::min<unsigned int>(stats->rs_rows,
+									 SwIspStats::kRowSumsSize);
+
+			for (unsigned int r = 0; r < rows; r++) {
+				uint32_t sum = 0;
+				for (unsigned int c = 0; c < CAMSS_STATS_RS_COLS; c++)
+					sum += stats->rs[r][c];
+				rowSums_[r] = sum;
+			}
+			rowSumsCount_ = rows;
+			rowSumsLines_ = stats->rs_region_height;
+			rowSumsSequence_ = stats->sequence;
+			rowSumsTimestamp_ = f->metadata().timestamp;
+		}
+	}
+
+	opeStatsFree_.push_back(f);
 }
 
 void CamssIspOpe::vfeStatsReady(const camss_stats_tfe &stats)
@@ -941,11 +1024,23 @@ int CamssIspOpe::start()
 		return ret;
 	}
 
+	if (opeStats_) {
+		ret = opeStats_->streamOn();
+		if (ret < 0) {
+			stop();
+			return ret;
+		}
+	}
+
 	return 0;
 }
 
 void CamssIspOpe::stop()
 {
+	if (opeStats_) {
+		opeStats_->streamOff();
+		/* Cancelled buffers come back through opeStatsBufferReady() */
+	}
 	params_->streamOff();
 	output_->streamOff();
 	input_->streamOff();
