@@ -15,4 +15,5 @@ soft_simple_ipa_algorithms = files([
     'gtm.cpp',
     'ltm.cpp',
     'flicker.cpp',
+    'csmce.cpp',
 ])
