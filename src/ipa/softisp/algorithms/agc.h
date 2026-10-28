@@ -26,6 +26,8 @@ public:
 		     ControlList &metadata) override;
 
 private:
+	void avoidFlicker(IPAContext &context, uint32_t &exposure, double &again);
+
 	AgcMSV agc_;
 };
 

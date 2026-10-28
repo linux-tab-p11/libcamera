@@ -7,6 +7,8 @@
 
 #include "agc.h"
 
+#include <algorithm>
+
 #include <libcamera/base/log.h>
 
 #include <libipa/histogram.h>
@@ -84,11 +86,43 @@ void Agc::process(IPAContext &context,
 		.gain = frameContext.sensor.gain,
 	});
 
-	frameContext.agc.exposure = newEv.exposure;
-	frameContext.agc.gain = newEv.analogueGain;
+	uint32_t exposure = newEv.exposure;
+	double gain = newEv.analogueGain;
+	avoidFlicker(context, exposure, gain);
+
+	frameContext.agc.exposure = exposure;
+	frameContext.agc.gain = gain;
 
 	context.activeState.agc.exposure = frameContext.agc.exposure;
 	context.activeState.agc.again = frameContext.agc.gain;
+}
+
+/*
+ * With the flicker of the lights known, take the exposure time in whole
+ * periods of the flicker (when it lasts at least one), and make up the
+ * total exposure with the gain. The control loop changes the total, which
+ * keeps moving in steps of the exposure or the gain.
+ */
+void Agc::avoidFlicker(IPAContext &context, uint32_t &exposure, double &again)
+{
+	const auto &agc = context.configuration.agc;
+	const utils::Duration period = context.activeState.flicker.period;
+
+	if (period <= utils::Duration(0) || !agc.lineDuration)
+		return;
+
+	const uint32_t periodLines = static_cast<uint32_t>(period / agc.lineDuration);
+	const double total = exposure * again;
+
+	if (!periodLines || total < periodLines * agc.againMin ||
+	    agc.exposureMax < periodLines)
+		return;
+
+	const uint32_t periods = std::clamp<uint32_t>(total / periodLines / agc.againMin,
+						      1, agc.exposureMax / periodLines);
+
+	exposure = periods * periodLines;
+	again = std::clamp(total / exposure, agc.againMin, agc.againMax);
 }
 
 REGISTER_IPA_ALGORITHM(Agc, "Agc")

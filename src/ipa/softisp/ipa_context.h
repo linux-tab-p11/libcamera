@@ -56,6 +56,11 @@ struct IPAActiveState {
 	} agc;
 
 	struct {
+		/* Period of the flicker of the lights, zero for none */
+		utils::Duration period;
+	} flicker;
+
+	struct {
 		uint8_t level;
 		uint32_t lastExposure;
 		double lastGain;

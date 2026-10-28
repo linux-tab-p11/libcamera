@@ -15,4 +15,5 @@ softisp_ipa_algorithms = files([
     'asf.cpp',
     'gtm.cpp',
     'ltm.cpp',
+    'flicker.cpp',
 ])
