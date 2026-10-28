@@ -14,4 +14,5 @@ softisp_ipa_algorithms = files([
     'wnr.cpp',
     'asf.cpp',
     'gtm.cpp',
+    'ltm.cpp',
 ])
