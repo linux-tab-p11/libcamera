@@ -844,7 +844,7 @@ void CamssIspOpe::vfeStatsReady(const camss_stats_tfe &stats)
  * Replace the CPU statistics with the ones of the VFE, which cover the whole
  * frame: the sums from the Bayer grid of the white balance (regions as
  * blocks, on 8 bits, as the CPU statistics), the histogram from the Bayer
- * histogram. The sharpness stays the CPU one.
+ * histogram, the sharpness from the focus statistics.
  */
 void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 {
@@ -886,6 +886,26 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 	stats.yHistogram.fill(0);
 	for (unsigned int i = 0; i < CAMSS_STATS_BHIST_BINS; i++)
 		stats.yHistogram[i / kBinsPerBin] += vfeStats_->bhist[i];
+
+	/*
+	 * The sharpness from the focus statistics of the VFE: the outputs of
+	 * its horizontal and vertical band-pass filters over the centre half
+	 * of the frame, relative to the luminance there. The algorithms divide
+	 * the sharpness by the green sum, scale it to keep the ratio.
+	 */
+	if (vfeStats_->flags & CAMSS_STATS_FL_BAF) {
+		uint64_t sharpness = 0, luma = 0;
+
+		for (const camss_stats_baf_region &region : vfeStats_->baf) {
+			luma += region.h[0] & CAMSS_STATS_BAF_SUM_MASK;
+			sharpness += (region.h[1] & CAMSS_STATS_BAF_SHARP_MASK) +
+				     (region.v[1] & CAMSS_STATS_BAF_SHARP_MASK);
+		}
+
+		if (luma)
+			stats.sharpness_ = static_cast<uint64_t>(static_cast<double>(sharpness) /
+								 luma * stats.sum_.g());
+	}
 }
 
 void CamssIspOpe::processStats(const uint32_t frame, const uint32_t statsBufferId,
