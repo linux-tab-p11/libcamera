@@ -126,6 +126,22 @@ struct DebayerParams {
 	static constexpr unsigned int kGtmKnots = 65;
 	bool gtmEnabled = false;
 	std::array<uint16_t, kGtmKnots> gtmGain = {};
+
+	/*
+	 * Local tone mapping of the hardware ISPs that have one (the OPE of
+	 * the Qualcomm CAMSS), in the units of the hardware: module flags,
+	 * RGB to Y weights, interpolation configuration and the packed lookup
+	 * tables. The CPU debayer ignores it.
+	 */
+	static constexpr unsigned int kLtmLutSize = 248;
+	struct Ltm {
+		uint8_t flags;
+		std::array<uint8_t, 4> rgb2y;
+		std::array<uint16_t, 2> ipCfg;
+		std::array<uint32_t, kLtmLutSize> lut;
+	};
+	bool ltmEnabled = false;
+	Ltm ltm = {};
 };
 
 } /* namespace libcamera */
