@@ -232,6 +232,7 @@ cc_library_shared {
         "src/ipa/soft/algorithms/asf.cpp",
         "src/ipa/soft/algorithms/gtm.cpp",
         "src/ipa/soft/algorithms/ltm.cpp",
+        "src/ipa/soft/algorithms/flicker.cpp",
         "src/ipa/soft/ipa_context.cpp",
         "src/ipa/soft/soft_simple.cpp",
     ],
