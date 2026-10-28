@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <libcamera/base/log.h>
+#include <libcamera/base/utils.h>
 
 #include <libcamera/controls.h>
 #include <libcamera/formats.h>
@@ -102,8 +103,13 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 		return;
 	}
 
+	vfeStats_ = std::make_unique<camss_stats_tfe>();
+	useVfeStats_ = !utils::secure_getenv("LIBCAMERA_CAMSS_CPU_STATS");
+
 	stats_->statsReady.connect(this,
 				   [&](uint32_t frame, uint32_t statsBufferId) {
+					   if (vfeStatsValid_)
+						   applyVfeStats(stats_->sharedStats());
 					   statsReady.emit(frame, statsBufferId);
 				   });
 
@@ -803,6 +809,82 @@ void CamssIspOpe::parameterBufferReady(FrameBuffer *f)
 	paramBufferReady.emit(f);
 }
 
+void CamssIspOpe::vfeStatsReady(const camss_stats_tfe &stats)
+{
+	if (!useVfeStats_ || !(stats.flags & CAMSS_STATS_FL_AWB_BG) ||
+	    !(stats.flags & CAMSS_STATS_FL_BHIST))
+		return;
+
+	if (!vfeStatsValid_)
+		LOG(Camss, Info) << "Using the statistics of the VFE";
+
+	*vfeStats_ = stats;
+	vfeStatsValid_ = true;
+}
+
+/*
+ * Replace the CPU statistics with the ones of the VFE, which cover the whole
+ * frame: the sums and the near grey sums from the Bayer grid of the white
+ * balance (regions as blocks, on 8 bits, as the CPU statistics), the
+ * histogram from the Bayer histogram. The sharpness stays the CPU one.
+ */
+void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
+{
+	/* As the CPU statistics */
+	constexpr float kSumSaturation = 250.0f;
+	constexpr float kGreyTolerance = 5.0f;
+	constexpr float kGreyMinimum = 8.0f;
+
+	if (!stats.valid)
+		return;
+
+	const DebayerParams &params = *sharedParams_;
+	const float black = params.blackLevel[1] * 255.0f;
+	RGB<uint64_t> sum{ { 0, 0, 0 } }, greySum{ { 0, 0, 0 } };
+	uint64_t count = 0, greyCount = 0;
+
+	for (const camss_stats_bg_region &region : vfeStats_->awb_bg) {
+		/* Green of the red lines, green of the blue lines, red, blue */
+		const uint64_t n = region.count[2];
+		if (!n || !region.count[0] || !region.count[1] || !region.count[3])
+			continue;
+
+		const uint64_t r = region.sum[2];
+		const uint64_t g = (static_cast<uint64_t>(region.sum[0]) * n / region.count[0] +
+				    static_cast<uint64_t>(region.sum[1]) * n / region.count[1]) / 2;
+		const uint64_t b = static_cast<uint64_t>(region.sum[3]) * n / region.count[3];
+		const float mr = static_cast<float>(r) / n;
+		const float mg = static_cast<float>(g) / n;
+		const float mb = static_cast<float>(b) / n;
+
+		if (std::max({ mr, mg, mb }) >= kSumSaturation)
+			continue;
+
+		sum += RGB<uint64_t>({ r, g, b });
+		count += n;
+
+		const float gg = mg - black;
+		const float rr = (mr - black) * params.gains.r();
+		const float bb = (mb - black) * params.gains.b();
+		if (gg > kGreyMinimum && std::abs(rr - gg) * kGreyTolerance < gg &&
+		    std::abs(bb - gg) * kGreyTolerance < gg) {
+			greySum += RGB<uint64_t>({ r, g, b });
+			greyCount += n;
+		}
+	}
+
+	stats.sum_ = sum;
+	stats.sumCount_ = count;
+	stats.greySum_ = greySum;
+	stats.greyCount_ = greyCount;
+
+	/* 1024 bins of 10 bits to the 64 bins of the luminance on 8 bits */
+	constexpr unsigned int kBinsPerBin = CAMSS_STATS_BHIST_BINS / SwIspStats::kYHistogramSize;
+	stats.yHistogram.fill(0);
+	for (unsigned int i = 0; i < CAMSS_STATS_BHIST_BINS; i++)
+		stats.yHistogram[i / kBinsPerBin] += vfeStats_->bhist[i];
+}
+
 void CamssIspOpe::processStats(const uint32_t frame, const uint32_t statsBufferId,
 			       const ControlList &sensorControls)
 {
@@ -811,6 +893,9 @@ void CamssIspOpe::processStats(const uint32_t frame, const uint32_t statsBufferI
 
 int CamssIspOpe::start()
 {
+	/* The statistics of the previous run are stale */
+	vfeStatsValid_ = false;
+
 	int ret = ipa_->start();
 	if (ret)
 		return ret;

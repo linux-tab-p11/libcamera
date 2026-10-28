@@ -17,6 +17,7 @@
 #include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/shared_mem_object.h"
 #include "libcamera/internal/software_isp/debayer_params.h"
+#include "libcamera/internal/software_isp/swisp_stats.h"
 #include "libcamera/internal/v4l2_subdevice.h"
 
 #include "camss_isp.h"
@@ -63,6 +64,7 @@ public:
 
 	void processStats(const uint32_t frame, const uint32_t statsBufferId,
 			  const ControlList &sensorControls) override;
+	void vfeStatsReady(const camss_stats_tfe &stats) override;
 
 	void paramsComputed(uint32_t frame);
 	void parameterBufferReady(FrameBuffer *f);
@@ -79,6 +81,7 @@ private:
 	static constexpr unsigned int DISP_PAD_OUTPUT = 1;
 
 	int init();
+	void applyVfeStats(SwIspStats &stats) const;
 	int applyFormats();
 	int trySetVideoCfg(V4L2VideoDevice *v4l2Dev, StreamConfiguration &cfg,
 			   bool set, bool update_stride_and_size,
@@ -104,6 +107,10 @@ private:
 	class CamssFrames *frameInfos_;
 	SharedMemObject<DebayerParams> sharedParams_;
 	std::unique_ptr<SwStatsCpu> stats_;
+	/* Last statistics of the VFE, used in place of the CPU ones */
+	std::unique_ptr<camss_stats_tfe> vfeStats_;
+	bool vfeStatsValid_ = false;
+	bool useVfeStats_ = true;
 	std::unique_ptr<V4L2Subdevice> proc_;
 	std::unique_ptr<V4L2Subdevice> disp_;
 	std::unique_ptr<V4L2VideoDevice> params_;
