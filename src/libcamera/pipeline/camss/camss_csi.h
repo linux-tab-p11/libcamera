@@ -12,6 +12,9 @@
 
 #pragma once
 
+#include <linux/qcom/camss-config.h>
+
+#include <map>
 #include <memory>
 #include <queue>
 #include <vector>
@@ -21,6 +24,7 @@
 #include <libcamera/transform.h>
 
 #include "libcamera/internal/device_enumerator.h"
+#include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/pipeline_handler.h"
 #include "libcamera/internal/v4l2_subdevice.h"
 #include "libcamera/internal/v4l2_videodevice.h"
@@ -78,6 +82,8 @@ public:
 	FrameBuffer *takeParamsBuffer();
 	void queueParamsBuffer(FrameBuffer *buffer, unsigned int bytesused);
 	void releaseParamsBuffer(FrameBuffer *buffer);
+	/* Statistics of each frame of the pixel path, computed by the VFE */
+	Signal<const camss_stats_tfe &> statsReady;
 
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
@@ -120,11 +126,20 @@ private:
 	void freeBuffers();
 	int startParams();
 	void stopParams();
+	int startStats();
+	void stopStats();
+	void statsBufferReady(FrameBuffer *buffer);
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
 	std::unique_ptr<V4L2VideoDevice> params_;
+	std::unique_ptr<V4L2VideoDevice> stats_;
 	bool pixelPath_ = false;
+
+	/* Statistics of the VFE */
+	static constexpr unsigned int kStatsBufferCount = 4;
+	std::vector<std::unique_ptr<FrameBuffer>> statsBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> statsMaps_;
 	std::array<linkInfo, LinkCount> links_;
 
 	std::vector<std::unique_ptr<FrameBuffer>> buffers_;
