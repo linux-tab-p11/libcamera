@@ -7,12 +7,15 @@
 
 #pragma once
 
+#include <array>
+#include <map>
 #include <memory>
 #include <vector>
 
 #include <libcamera/ipa/camss_ipa_interface.h>
 #include <libcamera/ipa/camss_ipa_proxy.h>
 
+#include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/shared_mem_object.h"
 #include "libcamera/internal/software_isp/swisp_stats.h"
 #include "libcamera/internal/v4l2_subdevice.h"
@@ -67,6 +70,7 @@ public:
 
 	void paramsComputed(uint32_t frame, uint32_t bytesused, uint32_t vfeBytesused);
 	void parameterBufferReady(FrameBuffer *f);
+	void opeStatsBufferReady(FrameBuffer *f);
 
 	int start() override;
 	void stop() override;
@@ -114,6 +118,16 @@ private:
 	std::unique_ptr<V4L2VideoDevice> params_;
 	std::unique_ptr<V4L2VideoDevice> input_;
 	std::unique_ptr<V4L2VideoDevice> output_;
+	/* Statistics of the OPE (row sums), optional */
+	std::unique_ptr<V4L2VideoDevice> opeStats_;
+	std::vector<std::unique_ptr<FrameBuffer>> opeStatsBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> opeStatsMaps_;
+	std::vector<FrameBuffer *> opeStatsFree_;
+	std::array<uint32_t, SwIspStats::kRowSumsSize> rowSums_;
+	unsigned int rowSumsCount_ = 0;
+	unsigned int rowSumsLines_ = 0;
+	uint32_t rowSumsSequence_ = 0;
+	uint64_t rowSumsTimestamp_ = 0;
 	std::unique_ptr<ipa::camss::IPAProxyCamss> ipa_;
 	std::vector<std::unique_ptr<FrameBuffer>> paramBuffers_;
 	std::vector<IPABuffer> ipaBuffers_;

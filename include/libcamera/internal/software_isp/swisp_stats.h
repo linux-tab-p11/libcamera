@@ -62,6 +62,31 @@ struct SwIspStats {
 	 * \brief A histogram of luminance values of all the sampled pixels
 	 */
 	Histogram yHistogram;
+	/**
+	 * \brief Maximum number of entries in rowSums
+	 */
+	static constexpr unsigned int kRowSumsSize = 256;
+	/**
+	 * \brief Luminance sums of rows of the frame, from the top, to detect
+	 * the flicker of the lights. Empty when rowSumsCount is zero.
+	 */
+	std::array<uint32_t, kRowSumsSize> rowSums;
+	/**
+	 * \brief Number of valid entries in rowSums
+	 */
+	unsigned int rowSumsCount;
+	/**
+	 * \brief Sensor lines from one entry of rowSums to the next
+	 */
+	unsigned int rowSumsLines;
+	/**
+	 * \brief Sequence number of the frame of rowSums
+	 */
+	uint32_t rowSumsSequence;
+	/**
+	 * \brief Timestamp of the frame of rowSums, in nanoseconds
+	 */
+	uint64_t rowSumsTimestamp;
 };
 
 } /* namespace libcamera */
