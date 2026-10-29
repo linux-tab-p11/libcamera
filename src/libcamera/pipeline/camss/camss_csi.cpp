@@ -13,7 +13,10 @@
 #include "camss_csi.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <fstream>
+#include <stdlib.h>
 #include <string.h>
 #include <limits>
 
@@ -355,6 +358,10 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 			return ret;
 	}
 
+	ret = configurePdaf(sensorFormat, transform);
+	if (ret)
+		return ret;
+
 	outputFormat.fourcc = mbusCodeToV4L2PixelFormat(sensorFormat.code);
 	outputFormat.size = outputSize(sensorFormat.size);
 	outputFormat.planesCount = 1;
@@ -417,8 +424,13 @@ int CamssCsiCamera::start()
 	if (ret)
 		LOG(Camss, Warning) << "VFE statistics unavailable: " << strerror(-ret);
 
+	ret = startPdaf();
+	if (ret)
+		LOG(Camss, Warning) << "PD pixels unavailable: " << strerror(-ret);
+
 	ret = output_->streamOn();
 	if (ret) {
+		stopPdaf();
 		stopStats();
 		stopParams();
 		freeBuffers();
@@ -433,6 +445,7 @@ void CamssCsiCamera::stop()
 	if (output_->streamOff())
 		LOG(Camss, Error) << "CamssCsi stream off failed";
 
+	stopPdaf();
 	stopStats();
 	stopParams();
 	freeBuffers();
@@ -599,6 +612,26 @@ int CamssCsiCamera::startParams()
 
 	lastLsc_.clear();
 	baseLsc_.clear();
+
+	/* The PD pixel selection, before RDI2 and the pixel path start */
+	if (pdafActive_ && !freeParamsBuffers_.empty()) {
+		FrameBuffer *buffer = freeParamsBuffers_.front();
+		ipa::camss::CamssParams vfeParams(paramsMaps_.at(buffer).planes()[0]);
+		auto block = vfeParams.block<ipa::camss::CamssBlocks::Pdaf>();
+		block->x_first = 0;
+		block->x_last = sensorSize_.width - 1;
+		block->y_first = 0;
+		block->y_last = sensorSize_.height - 1;
+		block->line_pattern = pdafLayout_.linePattern;
+		block->pixel_pattern = pdafLayout_.pixelPattern;
+
+		buffer->_d()->metadata().planes()[0].bytesused = vfeParams.bytesused();
+		ret = params_->queueBuffer(buffer);
+		if (ret)
+			return ret;
+		freeParamsBuffers_.pop();
+	}
+
 	return 0;
 }
 
@@ -760,6 +793,191 @@ void CamssCsiCamera::tryReturnBuffer(FrameBuffer *buffer)
 	}
 
 	bufferAvailable.emit();
+}
+
+/*
+ * Phase detection pixels of the sensors that have them, in the orientation
+ * set by the flips: lines and pixels to keep in each period of 16, measured
+ * on the full resolution mode.
+ */
+std::optional<CamssCsiCamera::PdafLayout>
+CamssCsiCamera::pdafLayout(const Transform &transform) const
+{
+	if (sensor_->model() != "ov13b10")
+		return std::nullopt;
+
+	/*
+	 * ov13b10: 16 PD pixels in each 32x32 block, pairs of shielded pixels
+	 * 4 lines apart on the same column, at lines 1, 5, 9 and 13 of each 16.
+	 */
+	if (transform == Transform::Identity)
+		return PdafLayout{ 0x2222, 0x4040 };
+	if (transform == Transform::Rot180)
+		return PdafLayout{ 0x2222, 0x0404 };
+
+	return std::nullopt;
+}
+
+/*
+ * The PD pixels need the full resolution mode of the sensor, the pixel path
+ * of the VFE (which picks them) and its parameters node (which selects them).
+ * LIBCAMERA_CAMSS_PDAF=0 keeps the old behaviour (binned modes, no PD).
+ */
+bool CamssCsiCamera::pdafSupported() const
+{
+	const char *env = utils::secure_getenv("LIBCAMERA_CAMSS_PDAF");
+	if (env && !strcmp(env, "0"))
+		return false;
+
+	return pixelPath_ && params_ && pdaf_ && pdafLink_ &&
+	       pdafLayout(Transform::Identity).has_value();
+}
+
+int CamssCsiCamera::configurePdaf(const V4L2SubdeviceFormat &sensorFormat,
+				  const Transform &transform)
+{
+	pdafActive_ = false;
+	if (!pdafLink_)
+		return 0;
+
+	std::optional<PdafLayout> layout = pdafLayout(transform);
+	if (!pdafSupported() || !layout || sensorFormat.size != sensor_->resolution()) {
+		if (pdafLink_->flags() & MEDIA_LNK_FL_ENABLED)
+			return pdafLink_->setEnabled(false);
+		return 0;
+	}
+
+	/* Kept lines and pixels of the frame */
+	Size size;
+	for (unsigned int x = 0; x < sensorFormat.size.width; x++)
+		size.width += (layout->pixelPattern >> (x % 16)) & 1;
+	for (unsigned int y = 0; y < sensorFormat.size.height; y++)
+		size.height += (layout->linePattern >> (y % 16)) & 1;
+
+	int ret = 0;
+	if (!(pdafLink_->flags() & MEDIA_LNK_FL_ENABLED))
+		ret = pdafLink_->setEnabled(true);
+	if (ret)
+		return ret;
+
+	V4L2SubdeviceFormat format = sensorFormat;
+	ret = pdafCsid_->setFormat(pdafLink_->source()->index(), &format);
+	if (ret)
+		return ret;
+	format = sensorFormat;
+	ret = pdafSubdev_->setFormat(0, &format);
+	if (ret)
+		return ret;
+	format.code = MEDIA_BUS_FMT_Y16_1X16;
+	format.size = size;
+	ret = pdafSubdev_->setFormat(1, &format);
+	if (ret)
+		return ret;
+	if (format.code != MEDIA_BUS_FMT_Y16_1X16 || format.size != size) {
+		LOG(Camss, Warning) << "RDI2 can't output the PD pixels";
+		return pdafLink_->setEnabled(false);
+	}
+
+	V4L2DeviceFormat videoFormat;
+	videoFormat.fourcc = V4L2PixelFormat(V4L2_PIX_FMT_Y16);
+	videoFormat.size = size;
+	videoFormat.planesCount = 1;
+	ret = pdaf_->setFormat(&videoFormat);
+	if (ret)
+		return ret;
+	if (videoFormat.size != size) {
+		LOG(Camss, Warning) << "RDI2 video node can't take the PD pixels";
+		return pdafLink_->setEnabled(false);
+	}
+
+	pdafLayout_ = *layout;
+	pdafSize_ = size;
+	pdafStride_ = videoFormat.planes[0].bpl;
+	pdafActive_ = true;
+
+	LOG(Camss, Info)
+		<< "PD pixels " << size << " (lines " << utils::hex(layout->linePattern, 4)
+		<< ", pixels " << utils::hex(layout->pixelPattern, 4) << ")";
+
+	return 0;
+}
+
+int CamssCsiCamera::startPdaf()
+{
+	if (!pdafActive_)
+		return 0;
+
+	int ret = pdaf_->allocateBuffers(kPdafBufferCount, &pdafBuffers_);
+	if (ret < 0)
+		return ret;
+
+	for (std::unique_ptr<FrameBuffer> &buffer : pdafBuffers_) {
+		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::Read);
+		if (!map.isValid() ||
+		    map.planes()[0].size() < pdafStride_ * pdafSize_.height) {
+			stopPdaf();
+			return -ENOMEM;
+		}
+		pdafMaps_.emplace(buffer.get(), std::move(map));
+	}
+
+	for (std::unique_ptr<FrameBuffer> &buffer : pdafBuffers_) {
+		ret = pdaf_->queueBuffer(buffer.get());
+		if (ret) {
+			stopPdaf();
+			return ret;
+		}
+	}
+
+	ret = pdaf_->streamOn();
+	if (ret) {
+		stopPdaf();
+		return ret;
+	}
+
+	pdafDumpCount_ = 0;
+	return 0;
+}
+
+void CamssCsiCamera::stopPdaf()
+{
+	if (!pdaf_ || pdafBuffers_.empty())
+		return;
+
+	pdaf_->streamOff();
+	pdafMaps_.clear();
+	pdafBuffers_.clear();
+	pdaf_->releaseBuffers();
+}
+
+void CamssCsiCamera::pdafBufferReady(FrameBuffer *buffer)
+{
+	auto it = pdafMaps_.find(buffer);
+	if (it == pdafMaps_.end())
+		return;
+
+	const FrameMetadata &metadata = buffer->metadata();
+	if (metadata.status == FrameMetadata::FrameSuccess) {
+		std::span<const uint8_t> data = it->second.planes()[0];
+		std::span<const uint16_t> samples(reinterpret_cast<const uint16_t *>(data.data()),
+					     pdafStride_ / 2 * pdafSize_.height);
+
+		/* Debug: LIBCAMERA_CAMSS_PDAF_DUMP=path, %u for numbered files */
+		const char *dump = utils::secure_getenv("LIBCAMERA_CAMSS_PDAF_DUMP");
+		if (dump && pdafDumpCount_++ % 30 == 0) {
+			char name[256];
+			snprintf(name, sizeof(name), dump, metadata.sequence);
+			std::ofstream file(name, std::ios::binary);
+			file.write(reinterpret_cast<const char *>(samples.data()),
+				   samples.size_bytes());
+		}
+
+		pdafReady.emit(metadata.sequence, samples, pdafStride_);
+	}
+
+	/* Buffers cancelled by the stream off stay with us */
+	if (metadata.status != FrameMetadata::FrameCancelled)
+		pdaf_->queueBuffer(buffer);
 }
 
 void CamssCsiCamera::freeBuffers()
@@ -938,6 +1156,30 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 			else
 				cam->stats_->bufferReady.connect(cam.get(),
 								 &CamssCsiCamera::statsBufferReady);
+		}
+
+		/* RDI2 of the same VFE, for the PD pixels */
+		std::string base = vfeName.substr(0, vfeName.size() - 4);
+		MediaEntity *rdi2 = camssMediaDev_->getEntityByName(base + "_rdi2");
+		if (rdi2 && rdi2->pads().size() >= 2 && !rdi2->pads()[1]->links().empty()) {
+			for (MediaPad *pad : csid->pads()) {
+				for (MediaLink *l : pad->links()) {
+					if (l->source() == pad && l->sink()->entity() == rdi2)
+						cam->pdafLink_ = l;
+				}
+			}
+			MediaEntity *node = rdi2->pads()[1]->links()[0]->sink()->entity();
+			cam->pdafCsid_ = std::make_unique<V4L2Subdevice>(csid);
+			cam->pdafSubdev_ = std::make_unique<V4L2Subdevice>(rdi2);
+			cam->pdaf_ = std::make_unique<V4L2VideoDevice>(node);
+			if (!cam->pdafLink_ || cam->pdafCsid_->open() ||
+			    cam->pdafSubdev_->open() || cam->pdaf_->open()) {
+				cam->pdafLink_ = nullptr;
+				cam->pdaf_.reset();
+			} else {
+				cam->pdaf_->bufferReady.connect(cam.get(),
+								&CamssCsiCamera::pdafBufferReady);
+			}
 		}
 
 		std::string paramsName = vfeName.substr(0, vfeName.size() - 4) + "_params";

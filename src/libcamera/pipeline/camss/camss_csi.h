@@ -16,7 +16,9 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
+#include <span>
 #include <vector>
 
 #include <libcamera/geometry.h>
@@ -76,6 +78,20 @@ public:
 	/* Statistics of each frame of the pixel path, computed by the VFE */
 	Signal<const camss_stats_tfe &> statsReady;
 
+	/*
+	 * Phase detection (PD) pixels: the pixel path of the VFE picks them out
+	 * of the full resolution frame and sends them to RDI2.
+	 */
+	struct PdafLayout {
+		uint16_t linePattern;	/* lines kept in each period of 16 */
+		uint16_t pixelPattern;	/* pixels kept in each period of 16 */
+	};
+	bool pdafSupported() const;
+	bool pdafActive() const { return pdafActive_; }
+	const Size &pdafSize() const { return pdafSize_; }
+	/* PD samples of a frame: pdafSize() 16-bit samples, \a stride bytes per line */
+	Signal<uint32_t, std::span<const uint16_t>, unsigned int> pdafReady;
+
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
 	Signal<FrameBuffer *> &bufferReady() { return output_->bufferReady; }
@@ -121,12 +137,32 @@ private:
 	void stopStats();
 	void statsBufferReady(FrameBuffer *buffer);
 	void correctTintlessStats(camss_stats_tfe &stats) const;
+	std::optional<PdafLayout> pdafLayout(const Transform &transform) const;
+	int configurePdaf(const V4L2SubdeviceFormat &sensorFormat,
+			  const Transform &transform);
+	int startPdaf();
+	void stopPdaf();
+	void pdafBufferReady(FrameBuffer *buffer);
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
 	std::unique_ptr<V4L2VideoDevice> params_;
 	std::unique_ptr<V4L2VideoDevice> stats_;
 	bool pixelPath_ = false;
+
+	/* PD pixels: CSID -> RDI2 link, RDI2 subdevice and video node */
+	MediaLink *pdafLink_ = nullptr;
+	std::unique_ptr<V4L2Subdevice> pdafCsid_;
+	std::unique_ptr<V4L2Subdevice> pdafSubdev_;
+	std::unique_ptr<V4L2VideoDevice> pdaf_;
+	bool pdafActive_ = false;
+	PdafLayout pdafLayout_ = {};
+	Size pdafSize_;
+	unsigned int pdafStride_ = 0;
+	static constexpr unsigned int kPdafBufferCount = 4;
+	std::vector<std::unique_ptr<FrameBuffer>> pdafBuffers_;
+	std::map<FrameBuffer *, MappedFrameBuffer> pdafMaps_;
+	unsigned int pdafDumpCount_ = 0;
 
 	/* ISP parameters of the VFE */
 	static constexpr unsigned int kParamsBufferCount = 4;

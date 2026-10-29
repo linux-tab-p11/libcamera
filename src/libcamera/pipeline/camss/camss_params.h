@@ -34,6 +34,7 @@ enum class CamssBlocks : uint16_t {
 	Gtm,
 	Ltm,
 	Csmce,
+	Pdaf,
 };
 
 namespace details {
@@ -61,6 +62,7 @@ CAMSS_DEFINE_BLOCK_TYPE(Asf, asf, ASF);
 CAMSS_DEFINE_BLOCK_TYPE(Gtm, gtm, GTM);
 CAMSS_DEFINE_BLOCK_TYPE(Ltm, ltm, LTM);
 CAMSS_DEFINE_BLOCK_TYPE(Csmce, csmce, CSMCE);
+CAMSS_DEFINE_BLOCK_TYPE(Pdaf, pdaf, PDAF);
 
 struct param_traits {
 	using id_type = CamssBlocks;
