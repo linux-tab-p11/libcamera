@@ -947,7 +947,12 @@ void CamssCsiCamera::pdafBufferReady(FrameBuffer *buffer)
 				   samples.size_bytes());
 		}
 
-		pdafReady.emit(metadata.sequence, samples, pdafStride_);
+		CamssPdafFrame frame{
+			metadata.sequence, samples, pdafStride_ / 2, pdafSize_,
+			static_cast<unsigned int>(std::popcount(pdafLayout_.linePattern)),
+			static_cast<unsigned int>(std::popcount(pdafLayout_.pixelPattern)),
+		};
+		pdafReady.emit(frame);
 	}
 
 	/* Buffers cancelled by the stream off stay with us */

@@ -109,6 +109,41 @@ struct SwIspStats {
 	 * of the regions, relative to the frame size
 	 */
 	float tintlessX0, tintlessY0, tintlessStepX, tintlessStepY;
+
+	/**
+	 * \brief Zones of the phase detection (PD) profiles, over the frame
+	 */
+	static constexpr unsigned int kPdafZonesX = 3;
+	static constexpr unsigned int kPdafZonesY = 3;
+	/**
+	 * \brief Maximum PD samples in a period of 16x16 pixels, and periods
+	 * across a zone
+	 */
+	static constexpr unsigned int kPdafMaxTileSamples = 8;
+	static constexpr unsigned int kPdafMaxLength = 128;
+	/**
+	 * \brief True if the PD profiles are valid
+	 */
+	bool pdafValid;
+	/**
+	 * \brief Sequence number of the frame of the PD profiles
+	 */
+	uint32_t pdafSequence;
+	/**
+	 * \brief PD samples in each period of 16x16 pixels: pdafTileRows lines
+	 * of pdafTileCols samples
+	 */
+	unsigned int pdafTileRows, pdafTileCols;
+	/**
+	 * \brief Periods of 16 pixels across a zone, the length of a profile
+	 */
+	unsigned int pdafLength;
+	/**
+	 * \brief PD profiles: for each zone (row-major) and each sample of the
+	 * period (row-major), the mean of that sample over the periods of a
+	 * column of the zone, one value per period, black level included
+	 */
+	std::array<float, kPdafZonesX * kPdafZonesY * kPdafMaxTileSamples * kPdafMaxLength> pdaf;
 };
 
 } /* namespace libcamera */
