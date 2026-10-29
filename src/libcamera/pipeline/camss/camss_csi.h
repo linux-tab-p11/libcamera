@@ -33,6 +33,8 @@
 #include "libcamera/internal/v4l2_subdevice.h"
 #include "libcamera/internal/v4l2_videodevice.h"
 
+#include "camss_pdaf.h"
+
 namespace libcamera {
 
 class CameraSensor;
@@ -89,8 +91,8 @@ public:
 	bool pdafSupported() const;
 	bool pdafActive() const { return pdafActive_; }
 	const Size &pdafSize() const { return pdafSize_; }
-	/* PD samples of a frame: pdafSize() 16-bit samples, \a stride bytes per line */
-	Signal<uint32_t, std::span<const uint16_t>, unsigned int> pdafReady;
+	/* PD samples of a frame */
+	Signal<const CamssPdafFrame &> pdafReady;
 
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
