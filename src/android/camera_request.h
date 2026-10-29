@@ -73,6 +73,8 @@ public:
 	std::vector<StreamBuffer> buffers_;
 
 	CameraMetadata settings_;
+	/* The autofocus was locked by a trigger, for the AF state */
+	bool afLocked_ = false;
 	std::unique_ptr<libcamera::Request> request_;
 	std::unique_ptr<CameraMetadata> resultMetadata_;
 

@@ -128,4 +128,8 @@ private:
 	int orientation_;
 
 	CameraMetadata lastSettings_;
+
+	/* Autofocus locked by AF_TRIGGER_START until AF_TRIGGER_CANCEL */
+	bool afLocked_ = false;
+	uint8_t afMode_ = 0;
 };
