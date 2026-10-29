@@ -60,6 +60,7 @@ static constexpr float kMinPeakRise = 0.1f;
  *       refocusError: 4		# pixels, refocus when focused
  *       refocusFrames: 5
  *       maxJumps: 3
+ *       fineRange: 32		# half range of the fine pass after the jumps
  * \endcode
  *
  * With phase detection (PD) pixels, the statistics carry for each zone of a
@@ -107,6 +108,7 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
 		pdafRefocusError_ = pd["refocusError"].get<float>(4.0f);
 		pdafRefocusFrames_ = pd["refocusFrames"].get<uint32_t>(5);
 		pdafMaxJumps_ = pd["maxJumps"].get<uint32_t>(3);
+		pdafFineRange_ = pd["fineRange"].get<int32_t>(2 * fineStep_);
 		if (pdafPairs_.empty() || pdafDacPerPixel_ == 0.0f)
 			pdafPairs_.clear();
 		else
@@ -141,6 +143,7 @@ int Af::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &con
 
 	/* Start from the middle of the range, the scan begins once AGC settles */
 	lastFrame_ = 0;
+	position_ = context.configuration.lens.minPosition;
 	startScan(context);
 	settleUntil_ = startupFrames_;
 
@@ -184,10 +187,13 @@ void Af::moveLens(IPAContext &context, int32_t position)
 void Af::startScan(IPAContext &context)
 {
 	/* With phase detection, the next statistics decide where to jump */
+	fineExtensions_ = 0;
+	fromPdaf_ = false;
 	if (!pdafPairs_.empty()) {
 		state_ = State::PdafJump;
 		pdafJumps_ = 0;
-		settleUntil_ = lastFrame_;
+		/* The phase is measured where the lens is known to be */
+		moveLens(context, position_);
 		return;
 	}
 
@@ -208,8 +214,9 @@ void Af::startFinePass(IPAContext &context, int32_t centre)
 	bestSharpness_ = -1.0f;
 	minSharpness_ = std::numeric_limits<float>::max();
 	bestPosition_ = centre;
-	passEnd_ = centre + coarseStep_ - fineStep_;
-	moveLens(context, centre - coarseStep_ + fineStep_);
+	fineHalfRange_ = fromPdaf_ ? pdafFineRange_ : coarseStep_ - fineStep_;
+	passEnd_ = centre + fineHalfRange_;
+	moveLens(context, centre - fineHalfRange_);
 }
 
 /*
@@ -326,6 +333,7 @@ bool Af::pdafJump(IPAContext &context, const SwIspStats *stats)
 		<< confidence << ", jump " << pdafJumps_;
 
 	if (std::abs(error) <= pdafFocusedError_ || pdafJumps_ >= pdafMaxJumps_) {
+		fromPdaf_ = true;
 		startFinePass(context, position_);
 		return true;
 	}
@@ -338,6 +346,8 @@ bool Af::pdafJump(IPAContext &context, const SwIspStats *stats)
 /* Go from the coarse pass to the fine one, or from the fine pass to the best position */
 void Af::finishPass(IPAContext &context)
 {
+	const bool finePass = state_ == State::Fine;
+
 	/*
 	 * A scene without detail, or too dark, gives about the same sharpness
 	 * at every position: the best one is then noise. Rather than focus
@@ -357,10 +367,50 @@ void Af::finishPass(IPAContext &context)
 	if (state_ == State::Coarse) {
 		state_ = State::Fine;
 		step_ = fineStep_;
+		fineHalfRange_ = coarseStep_ - fineStep_;
 		passEnd_ = bestPosition_ + coarseStep_ - fineStep_;
 		moveLens(context, bestPosition_ - coarseStep_ + fineStep_);
 		bestSharpness_ = -1.0f;
 		minSharpness_ = std::numeric_limits<float>::max();
+		return;
+	}
+
+	/*
+	 * After a phase jump, a fine pass without a clear peak means the phase
+	 * was wrong (a zone with several depths, little detail): scan the whole
+	 * range.
+	 */
+	if (finePass && fromPdaf_ &&
+	    bestSharpness_ - minSharpness_ < bestSharpness_ * kMinPeakRise) {
+		LOG(IPASoftIspAf, Debug) << "No peak near the phase, contrast scan";
+		fromPdaf_ = false;
+		state_ = State::Coarse;
+		step_ = coarseStep_;
+		passEnd_ = context.configuration.lens.maxPosition;
+		bestSharpness_ = -1.0f;
+		minSharpness_ = std::numeric_limits<float>::max();
+		bestPosition_ = context.configuration.lens.minPosition;
+		moveLens(context, context.configuration.lens.minPosition);
+		return;
+	}
+
+	/*
+	 * A fine pass whose sharpest position is at one of its ends hasn't
+	 * found the peak (after a phase jump, the phase was off): go on in
+	 * that direction, a few times at most.
+	 */
+	const int32_t passStart = passEnd_ - 2 * fineHalfRange_;
+	const bool atHigh = bestPosition_ >= passEnd_ &&
+			    passEnd_ < context.configuration.lens.maxPosition;
+	const bool atLow = bestPosition_ <= passStart &&
+			   passStart > context.configuration.lens.minPosition;
+	if (finePass && (atHigh || atLow) && fineExtensions_ < kMaxFineExtensions) {
+		fineExtensions_++;
+		LOG(IPASoftIspAf, Debug)
+			<< "Peak at the " << (atHigh ? "end" : "start")
+			<< " of the fine pass, going on";
+		startFinePass(context, bestPosition_ +
+					       (atHigh ? 1 : -1) * fineHalfRange_);
 		return;
 	}
 
