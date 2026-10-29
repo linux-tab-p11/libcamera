@@ -7,6 +7,8 @@
 
 #include <vector>
 
+#include <libcamera/geometry.h>
+
 #include <libcamera/control_ids.h>
 
 #include "algorithm.h"
@@ -82,6 +84,11 @@ private:
 	float pdafCrossBonus_ = 0.02f;
 	float pdafSideError_ = 0.5f;
 	int32_t pdafFineRange_ = 32;
+
+	/* Autofocus windows, in the frame out of the sensor */
+	controls::AfMeteringEnum metering_ = controls::AfMeteringAuto;
+	std::vector<Rectangle> windows_;
+	int windowZone(const SwIspStats *stats) const;
 
 	/* Phase detection state */
 	unsigned int pdafJumps_ = 0;

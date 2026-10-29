@@ -132,6 +132,12 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
 		ControlInfo(controls::AfModeValues, controls::AfModeContinuous);
 	context.ctrlMap[&controls::AfTrigger] =
 		ControlInfo(controls::AfTriggerValues);
+	if (!pdafPairs_.empty()) {
+		context.ctrlMap[&controls::AfMetering] =
+			ControlInfo(controls::AfMeteringValues, controls::AfMeteringAuto);
+		context.ctrlMap[&controls::AfWindows] =
+			ControlInfo(Rectangle{}, Rectangle(0, 0, 65535, 65535), Rectangle{});
+	}
 
 	return 0;
 }
@@ -172,6 +178,31 @@ void Af::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame
 			startScan(context);
 		else
 			state_ = State::Idle;
+	}
+
+	/*
+	 * The windows (only the first one counts) pick the phase detection
+	 * zone; new windows in continuous mode start a new search.
+	 */
+	const auto &metering = controls.get(controls::AfMetering);
+	const auto &windows = controls.get(controls::AfWindows);
+	bool windowsChanged = false;
+	if (metering.has_value() &&
+	    *metering != static_cast<int32_t>(metering_)) {
+		metering_ = static_cast<controls::AfMeteringEnum>(*metering);
+		windowsChanged = true;
+	}
+	if (windows.has_value()) {
+		std::vector<Rectangle> w(windows->begin(), windows->end());
+		if (w != windows_) {
+			windows_ = std::move(w);
+			windowsChanged = metering_ == controls::AfMeteringWindows;
+		}
+	}
+	if (windowsChanged && mode_ == controls::AfModeContinuous &&
+	    state_ != State::Idle) {
+		LOG(IPASoftAf, Debug) << "New autofocus windows, new search";
+		startScan(context);
 	}
 
 	const auto &trigger = controls.get(controls::AfTrigger);
@@ -331,8 +362,38 @@ bool Af::measurePhase(const SwIspStats *stats, unsigned int zone,
  * preference for the centre and then for the zones beside it. -1 without any
  * reliable zone.
  */
+/* The zone of the centre of the first autofocus window, -1 without one */
+int Af::windowZone(const SwIspStats *stats) const
+{
+	if (metering_ != controls::AfMeteringWindows || windows_.empty() ||
+	    !stats->pdafFrameWidth || !stats->pdafFrameHeight)
+		return -1;
+
+	const Rectangle &w = windows_.front();
+	if (w.isNull())
+		return -1;
+
+	const Point c = w.center();
+	const unsigned int zx = std::clamp<int>(c.x * SwIspStats::kPdafZonesX /
+						    static_cast<int>(stats->pdafFrameWidth),
+						0, SwIspStats::kPdafZonesX - 1);
+	const unsigned int zy = std::clamp<int>(c.y * SwIspStats::kPdafZonesY /
+						    static_cast<int>(stats->pdafFrameHeight),
+						0, SwIspStats::kPdafZonesY - 1);
+	return zy * SwIspStats::kPdafZonesX + zx;
+}
+
 int Af::selectZone(const SwIspStats *stats, float &phase, float &confidence) const
 {
+	/* An autofocus window decides, if its zone has a reliable phase */
+	const int window = windowZone(stats);
+	if (window >= 0) {
+		if (measurePhase(stats, window, phase, confidence) &&
+		    confidence >= pdafMinConfidence_)
+			return window;
+		return -1;
+	}
+
 	constexpr unsigned int zx = SwIspStats::kPdafZonesX;
 	constexpr unsigned int zy = SwIspStats::kPdafZonesY;
 	int best = -1;
