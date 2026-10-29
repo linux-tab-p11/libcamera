@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <memory>
 #include <queue>
+#include <span>
 #include <vector>
 
 #include <libcamera/base/log.h>
@@ -535,6 +536,19 @@ void CamssCameraData::queuePendingRequests()
 int PipelineHandlerCamss::queueRequestDevice(Camera *camera, Request *request)
 {
 	CamssCameraData *data = cameraData(camera);
+
+	/*
+	 * The autofocus windows come in the coordinates of the pixel array
+	 * active area: give them to the IPA in those of the frame out of the
+	 * sensor, where it measures.
+	 */
+	const auto windows = request->controls().get(controls::AfWindows);
+	if (windows) {
+		std::vector<Rectangle> frame;
+		for (const Rectangle &rect : *windows)
+			frame.push_back(data->csi_->frameRect(rect));
+		request->controls().set(controls::AfWindows, std::span<const Rectangle>(frame));
+	}
 
 	data->pendingRequests_.push(request);
 	data->queuePendingRequests();

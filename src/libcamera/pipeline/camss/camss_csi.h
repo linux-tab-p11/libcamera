@@ -99,6 +99,8 @@ public:
 		uint16_t pixelPattern;	/* pixels kept in each period of 16 */
 	};
 	bool pdafSupported() const;
+	/* A rectangle of the active area in the frame out of the sensor */
+	Rectangle frameRect(const Rectangle &rect) const;
 	bool pdafActive() const { return pdafActive_; }
 	const Size &pdafSize() const { return pdafSize_; }
 	/* PD samples of a frame */
@@ -190,6 +192,9 @@ private:
 
 	Transform transform_ = Transform::Identity;
 	BayerFormat::Order bayerOrder_ = BayerFormat::RGGB;
+	/* Size of the frames out of the sensor, and their area of the pixel array */
+	Size sensorSize_;
+	Rectangle analogCrop_;
 	std::vector<std::unique_ptr<FrameBuffer>> paramsBuffers_;
 	std::queue<FrameBuffer *> freeParamsBuffers_;
 };
