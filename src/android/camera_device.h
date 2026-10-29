@@ -150,4 +150,8 @@ private:
 	unsigned int pendingFlashCaptures_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
 	/* Frames still lit by the LED after it goes off */
 	unsigned int flashCooldown_ LIBCAMERA_TSA_GUARDED_BY(flashMutex_) = 0;
+
+	/* Autofocus locked by AF_TRIGGER_START until AF_TRIGGER_CANCEL */
+	bool afLocked_ = false;
+	uint8_t afMode_ = 0;
 };
