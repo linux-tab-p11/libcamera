@@ -202,6 +202,13 @@ CameraConfiguration::Status CamssCameraConfiguration::validate()
 	if (!rawCount) {
 		rawConfig.size = processedConfig.size;
 		rawConfig.bufferCount = processedConfig.bufferCount;
+
+		/*
+		 * The phase detection pixels exist only in the full resolution
+		 * mode of the sensor: use it, and let the ISP downscale.
+		 */
+		if (data_->csi_->pdafSupported())
+			rawConfig.size = data_->csi_->sensor()->resolution();
 	}
 
 	csiConfig_ = data_->csi_->validate(rawConfig);
