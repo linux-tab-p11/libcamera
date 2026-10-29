@@ -1041,9 +1041,24 @@ int CameraCapabilities::initializeStaticMetadata()
 	staticMetadata_->addEntry(ANDROID_CONTROL_AE_COMPENSATION_STEP,
 				  aeCompensationStep);
 
+	/*
+	 * With a focus lens driven by the IPA (AfMode, AfTrigger), report the
+	 * autofocus modes: auto (a single search on the trigger) and the
+	 * continuous ones.
+	 */
+	afAvailable_ = controlsInfo.find(&controls::AfMode) != controlsInfo.end() &&
+		       controlsInfo.find(&controls::AfTrigger) != controlsInfo.end();
+	afWindowsAvailable_ = afAvailable_ &&
+			      controlsInfo.find(&controls::AfWindows) != controlsInfo.end();
+
 	std::vector<uint8_t> availableAfModes = {
 		ANDROID_CONTROL_AF_MODE_OFF,
 	};
+	if (afAvailable_) {
+		availableAfModes.push_back(ANDROID_CONTROL_AF_MODE_AUTO);
+		availableAfModes.push_back(ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+		availableAfModes.push_back(ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+	}
 	staticMetadata_->addEntry(ANDROID_CONTROL_AF_AVAILABLE_MODES,
 				  availableAfModes);
 
@@ -1076,15 +1091,20 @@ int CameraCapabilities::initializeStaticMetadata()
 				  availableAwbModes);
 
 	std::vector<int32_t> availableMaxRegions = {
-		0, 0, 0,
+		0, 0, afWindowsAvailable_ ? 1 : 0,
 	};
+	if (afWindowsAvailable_) {
+		availableRequestKeys_.insert(ANDROID_CONTROL_AF_REGIONS);
+		availableResultKeys_.insert(ANDROID_CONTROL_AF_REGIONS);
+	}
 	staticMetadata_->addEntry(ANDROID_CONTROL_MAX_REGIONS,
 				  availableMaxRegions);
 
 	std::vector<uint8_t> sceneModesOverride = {
 		ANDROID_CONTROL_AE_MODE_ON,
 		ANDROID_CONTROL_AWB_MODE_AUTO,
-		ANDROID_CONTROL_AF_MODE_OFF,
+		static_cast<uint8_t>(afAvailable_ ? ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE
+						  : ANDROID_CONTROL_AF_MODE_OFF),
 	};
 	staticMetadata_->addEntry(ANDROID_CONTROL_SCENE_MODE_OVERRIDES,
 				  sceneModesOverride);
@@ -1360,11 +1380,16 @@ int CameraCapabilities::initializeStaticMetadata()
 	staticMetadata_->addEntry(ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION,
 				  opticalStabilizations);
 
-	float hypeFocalDistance = 0;
+	/*
+	 * Without calibration of the lens, rough values in diopters: focus
+	 * from 10 cm, hyperfocal distance at 2 m. Zero would mean a fixed
+	 * focus lens to the applications.
+	 */
+	float hypeFocalDistance = afAvailable_ ? 0.5f : 0.0f;
 	staticMetadata_->addEntry(ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE,
 				  hypeFocalDistance);
 
-	float minFocusDistance = 0;
+	float minFocusDistance = afAvailable_ ? 10.0f : 0.0f;
 	staticMetadata_->addEntry(ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE,
 				  minFocusDistance);
 
@@ -1663,7 +1688,8 @@ std::unique_ptr<CameraMetadata> CameraCapabilities::requestTemplatePreview() con
 	requestTemplate->addEntry(ANDROID_CONTROL_AE_ANTIBANDING_MODE,
 				  aeAntibandingMode);
 
-	uint8_t afMode = ANDROID_CONTROL_AF_MODE_OFF;
+	uint8_t afMode = afAvailable_ ? ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE
+				      : ANDROID_CONTROL_AF_MODE_OFF;
 	requestTemplate->addEntry(ANDROID_CONTROL_AF_MODE, afMode);
 
 	uint8_t afTrigger = ANDROID_CONTROL_AF_TRIGGER_IDLE;
@@ -1721,6 +1747,11 @@ std::unique_ptr<CameraMetadata> CameraCapabilities::requestTemplateVideo() const
 	std::unique_ptr<CameraMetadata> previewTemplate = requestTemplatePreview();
 	if (!previewTemplate)
 		return nullptr;
+
+	if (afAvailable_) {
+		uint8_t afMode = ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO;
+		previewTemplate->updateEntry(ANDROID_CONTROL_AF_MODE, afMode);
+	}
 
 	/*
 	 * The video template requires a fixed FPS range. Everything else
