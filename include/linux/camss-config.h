@@ -538,11 +538,15 @@ struct camss_params_csmce {
 #define CAMSS_STATS_BAF_GRID_WIDTH	6
 #define CAMSS_STATS_BAF_GRID_HEIGHT	6
 #define CAMSS_STATS_BAF_REGIONS		(CAMSS_STATS_BAF_GRID_WIDTH * CAMSS_STATS_BAF_GRID_HEIGHT)
+#define CAMSS_STATS_TL_GRID_WIDTH	32
+#define CAMSS_STATS_TL_GRID_HEIGHT	24
+#define CAMSS_STATS_TL_REGIONS		(CAMSS_STATS_TL_GRID_WIDTH * CAMSS_STATS_TL_GRID_HEIGHT)
 
 #define CAMSS_STATS_FL_BHIST		(1U << 0)
 #define CAMSS_STATS_FL_AEC_BG		(1U << 1)
 #define CAMSS_STATS_FL_AWB_BG		(1U << 2)
 #define CAMSS_STATS_FL_BAF		(1U << 3)
+#define CAMSS_STATS_FL_TL_BG		(1U << 4)
 
 /**
  * struct camss_stats_bg_region - Bayer grid region
@@ -624,7 +628,13 @@ struct camss_stats_tfe {
 	__u16 baf_y;
 	__u16 baf_region_width;
 	__u16 baf_region_height;
-	__u32 _reserved[10];
+	__u16 tl_x;
+	__u16 tl_y;
+	__u16 tl_region_width;
+	__u16 tl_region_height;
+	__u32 _reserved[8];
+	__u8 _pad3[4096 - 64];
+	struct camss_stats_bg_region tl_bg[CAMSS_STATS_TL_REGIONS];
 };
 
 /* Statistics of the OPE (V4L2_META_FMT_QCOM_OPE_STATS) */
