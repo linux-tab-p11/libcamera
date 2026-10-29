@@ -964,6 +964,61 @@ void CamssIspOpe::vfeStatsReady(const camss_stats_tfe &stats)
 }
 
 /*
+ * Phase detection profiles: in each zone of a grid over the frame, the mean of
+ * each sample of the period of 16x16 pixels over the periods of a column, so
+ * that the IPA can pair the shielded pixels and correlate them horizontally.
+ */
+void CamssIspOpe::pdafReady(const CamssPdafFrame &frame)
+{
+	constexpr unsigned int zx = SwIspStats::kPdafZonesX;
+	constexpr unsigned int zy = SwIspStats::kPdafZonesY;
+	const unsigned int tr = frame.tileRows, tc = frame.tileCols;
+	const unsigned int tiles = tr * tc;
+
+	if (!tr || !tc || tiles > SwIspStats::kPdafMaxTileSamples ||
+	    frame.size.width % tc || frame.size.height % tr)
+		return;
+
+	const unsigned int periodsX = frame.size.width / tc;
+	const unsigned int periodsY = frame.size.height / tr;
+	const unsigned int length = periodsX / zx;
+	if (!length || length > SwIspStats::kPdafMaxLength ||
+	    frame.samples.size() < static_cast<size_t>(frame.stride) * frame.size.height)
+		return;
+
+	pdaf_.assign(zx * zy * tiles * length, 0.0f);
+	std::vector<uint32_t> sums(tiles * length);
+
+	for (unsigned int z = 0; z < zy; z++) {
+		const unsigned int p0 = periodsY * z / zy, p1 = periodsY * (z + 1) / zy;
+
+		for (unsigned int x = 0; x < zx; x++) {
+			const unsigned int c0 = length * x;
+			std::fill(sums.begin(), sums.end(), 0);
+
+			for (unsigned int p = p0; p < p1; p++) {
+				for (unsigned int i = 0; i < tr; i++) {
+					const uint16_t *line = &frame.samples[(p * tr + i) * frame.stride];
+					for (unsigned int c = 0; c < length; c++)
+						for (unsigned int j = 0; j < tc; j++)
+							sums[(i * tc + j) * length + c] +=
+								line[(c0 + c) * tc + j];
+				}
+			}
+
+			float *out = &pdaf_[((z * zx + x) * tiles) * length];
+			for (unsigned int k = 0; k < tiles * length; k++)
+				out[k] = static_cast<float>(sums[k]) / (p1 - p0);
+		}
+	}
+
+	pdafSequence_ = frame.sequence;
+	pdafTileRows_ = tr;
+	pdafTileCols_ = tc;
+	pdafLength_ = length;
+}
+
+/*
  * Replace the CPU statistics with the ones of the VFE, which cover the whole
  * frame: the sums and the near grey sums from the Bayer grid of the white
  * balance (regions as blocks, on 8 bits, as the CPU statistics), the
@@ -1084,6 +1139,15 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 		if (luma)
 			stats.sharpness_ = static_cast<uint64_t>(static_cast<double>(sharpness) /
 								 luma * stats.sum_.g());
+	}
+
+	stats.pdafValid = !pdaf_.empty() && pdaf_.size() <= stats.pdaf.size();
+	if (stats.pdafValid) {
+		stats.pdafSequence = pdafSequence_;
+		stats.pdafTileRows = pdafTileRows_;
+		stats.pdafTileCols = pdafTileCols_;
+		stats.pdafLength = pdafLength_;
+		std::copy(pdaf_.begin(), pdaf_.end(), stats.pdaf.begin());
 	}
 }
 

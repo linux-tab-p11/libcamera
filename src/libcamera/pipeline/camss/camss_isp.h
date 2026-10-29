@@ -17,6 +17,8 @@
 #include <libcamera/geometry.h>
 #include <libcamera/stream.h>
 
+#include "camss_pdaf.h"
+
 namespace libcamera {
 
 class ControlList;
@@ -49,6 +51,8 @@ public:
 				  const ControlList &sensorControls) = 0;
 	/* Statistics of the VFE, when it computes them */
 	virtual void vfeStatsReady([[maybe_unused]] const camss_stats_tfe &stats) {}
+	/* Phase detection pixels of a frame, when the camera has them */
+	virtual void pdafReady([[maybe_unused]] const CamssPdafFrame &frame) {}
 
 	virtual int start() = 0;
 	virtual void stop() = 0;
