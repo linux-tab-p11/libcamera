@@ -951,6 +951,7 @@ void CamssCsiCamera::pdafBufferReady(FrameBuffer *buffer)
 			metadata.sequence, samples, pdafStride_ / 2, pdafSize_,
 			static_cast<unsigned int>(std::popcount(pdafLayout_.linePattern)),
 			static_cast<unsigned int>(std::popcount(pdafLayout_.pixelPattern)),
+			sensorSize_,
 		};
 		pdafReady.emit(frame);
 	}
@@ -958,6 +959,42 @@ void CamssCsiCamera::pdafBufferReady(FrameBuffer *buffer)
 	/* Buffers cancelled by the stream off stay with us */
 	if (metadata.status != FrameMetadata::FrameCancelled)
 		pdaf_->queueBuffer(buffer);
+}
+
+/*
+ * Map a rectangle of the pixel array active area, as the controls give them
+ * (AfWindows), to the frame out of the sensor: through the analogue crop,
+ * the binning and the flips.
+ */
+Rectangle CamssCsiCamera::frameRect(const Rectangle &rect) const
+{
+	if (sensorSize_.isNull() || analogCrop_.isNull())
+		return {};
+
+	const double sx = static_cast<double>(sensorSize_.width) / analogCrop_.width;
+	const double sy = static_cast<double>(sensorSize_.height) / analogCrop_.height;
+	auto mapX = [&](int x) {
+		return std::clamp<int>(std::lround((x - analogCrop_.x) * sx), 0, sensorSize_.width);
+	};
+	auto mapY = [&](int y) {
+		return std::clamp<int>(std::lround((y - analogCrop_.y) * sy), 0, sensorSize_.height);
+	};
+
+	int x0 = mapX(rect.x), x1 = mapX(rect.x + static_cast<int>(rect.width));
+	int y0 = mapY(rect.y), y1 = mapY(rect.y + static_cast<int>(rect.height));
+	if (!!(transform_ & Transform::HFlip)) {
+		std::swap(x0, x1);
+		x0 = sensorSize_.width - x0;
+		x1 = sensorSize_.width - x1;
+	}
+	if (!!(transform_ & Transform::VFlip)) {
+		std::swap(y0, y1);
+		y0 = sensorSize_.height - y0;
+		y1 = sensorSize_.height - y1;
+	}
+
+	return Rectangle(x0, y0, static_cast<unsigned int>(x1 - x0),
+			 static_cast<unsigned int>(y1 - y0));
 }
 
 void CamssCsiCamera::freeBuffers()

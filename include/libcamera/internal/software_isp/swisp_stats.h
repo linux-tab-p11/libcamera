@@ -139,6 +139,11 @@ struct SwIspStats {
 	 */
 	unsigned int pdafLength;
 	/**
+	 * \brief Size of the frame of the zones, out of the sensor; the
+	 * autofocus windows come in its coordinates
+	 */
+	unsigned int pdafFrameWidth, pdafFrameHeight;
+	/**
 	 * \brief PD profiles: for each zone (row-major) and each sample of the
 	 * period (row-major), the mean of that sample over the periods of a
 	 * column of the zone, one value per period, black level included

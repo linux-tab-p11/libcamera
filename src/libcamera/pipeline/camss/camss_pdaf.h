@@ -22,6 +22,8 @@ struct CamssPdafFrame {
 	/* Kept lines and pixels in each period of 16 of the frame */
 	unsigned int tileRows;
 	unsigned int tileCols;
+	/* The frame out of the sensor, which the PD samples cover */
+	Size frameSize;
 };
 
 } /* namespace libcamera */
