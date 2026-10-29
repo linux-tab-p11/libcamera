@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+/*
+ * Correction of the residual colour shading (tintless)
+ */
+
+#pragma once
+
+#include <array>
+
+#include "libcamera/internal/software_isp/debayer_params.h"
+
+#include "algorithm.h"
+
+namespace libcamera {
+
+namespace ipa::softisp::algorithms {
+
+class Tintless : public Algorithm
+{
+public:
+	Tintless() = default;
+	~Tintless() = default;
+
+	int init(IPAContext &context, const ValueNode &tuningData) override;
+	int configure(IPAContext &context, const IPAConfigInfo &configInfo) override;
+	void prepare(IPAContext &context, const uint32_t frame,
+		     IPAFrameContext &frameContext,
+		     DebayerParams *params) override;
+	void process(IPAContext &context, const uint32_t frame,
+		     IPAFrameContext &frameContext,
+		     const SwIspStats *stats,
+		     ControlList &metadata) override;
+
+	/* Terms of the model of the residual shading, all zero at the centre */
+	static constexpr unsigned int kTerms = 6;
+
+private:
+	using Vector = std::array<double, kTerms>;
+	using Matrix = std::array<Vector, kTerms>;
+
+	struct Channel {
+		Matrix sa;		/* normal equations, average of the scenes */
+		Vector sb;
+		Matrix a;		/* normal equations of the current scene */
+		Vector b;
+		Vector coeffs;		/* model of the log ratio to green */
+	};
+
+	/* Pairs of a scene in the posterior, about the pairs of a frame */
+	static constexpr double kPairs = 1000.0;
+
+	Vector basis(float fx, float fy) const;
+	static bool solve(Matrix m, Vector v, Vector &x);
+	void updateGains();
+
+	/* Tuning */
+	std::array<float, 2> strength_ = { 1.0f, 1.0f };	/* R, B */
+	float maxCorrection_ = 0.15f;
+	float maxStep_ = 0.03f;
+	float maxLumaStep_ = 0.1f;
+	float minLevel_ = 8.0f;
+	float maxGain_ = 8.0f;
+	unsigned int minPairs_ = 200;
+	float sceneNoise_ = 0.15f;
+	float sceneChange_ = 0.1f;
+	unsigned int maxScenes_ = 200;
+	unsigned int minSceneFrames_ = 10;
+	float radialPrior_ = 0.05f;
+	float linearPrior_ = 0.02f;
+
+	/* Frame geometry: half axes relative to the half diagonal */
+	float sx_ = 0.8f, sy_ = 0.6f;
+
+	std::array<Channel, 2> channels_;	/* R, B */
+	bool learnt_ = false;
+	double scenes_ = 0.0;		/* scenes in the average */
+	unsigned int sinceScene_ = 0;	/* statistics since the last new scene */
+	std::array<float, SwIspStats::kTintlessRegions> refLg_;
+	std::array<bool, SwIspStats::kTintlessRegions> refOk_;
+	unsigned int frames_ = 0;
+	std::array<float, DebayerParams::kTintlessGridWidth *
+			  DebayerParams::kTintlessGridHeight> gains_[2];
+};
+
+} /* namespace ipa::softisp::algorithms */
+
+} /* namespace libcamera */

@@ -17,4 +17,5 @@ softisp_ipa_algorithms = files([
     'ltm.cpp',
     'flicker.cpp',
     'csmce.cpp',
+    'tintless.cpp',
 ])
