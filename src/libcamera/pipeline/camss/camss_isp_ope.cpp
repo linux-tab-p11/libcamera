@@ -1014,6 +1014,7 @@ void CamssIspOpe::pdafReady(const CamssPdafFrame &frame)
 	pdafTileRows_ = tr;
 	pdafTileCols_ = tc;
 	pdafLength_ = length;
+	pdafFrameSize_ = frame.frameSize;
 }
 
 /*
@@ -1130,6 +1131,8 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 		stats.pdafTileRows = pdafTileRows_;
 		stats.pdafTileCols = pdafTileCols_;
 		stats.pdafLength = pdafLength_;
+		stats.pdafFrameWidth = pdafFrameSize_.width;
+		stats.pdafFrameHeight = pdafFrameSize_.height;
 		std::copy(pdaf_.begin(), pdaf_.end(), stats.pdaf.begin());
 	}
 }
