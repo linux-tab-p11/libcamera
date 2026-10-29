@@ -111,6 +111,7 @@ private:
 	/* Last statistics of the VFE, used in place of the CPU ones */
 	std::unique_ptr<camss_stats_tfe> vfeStats_;
 	bool vfeStatsValid_ = false;
+	Size inputSize_;
 	bool useVfeStats_ = true;
 	std::unique_ptr<V4L2Subdevice> proc_;
 	std::unique_ptr<V4L2Subdevice> disp_;

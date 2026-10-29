@@ -120,6 +120,7 @@ private:
 	int startStats();
 	void stopStats();
 	void statsBufferReady(FrameBuffer *buffer);
+	void correctTintlessStats(camss_stats_tfe &stats) const;
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
@@ -133,6 +134,9 @@ private:
 	std::map<FrameBuffer *, MappedFrameBuffer> paramsMaps_;
 	std::queue<FrameBuffer *> freeParamsBuffers_;
 	std::vector<uint16_t> lastLsc_;
+	/* Mesh of the lens shading gains without the tintless correction */
+	std::vector<float> baseLsc_;
+	float lscBlack_ = 0.0f;
 
 	/* Statistics of the VFE */
 	static constexpr unsigned int kStatsBufferCount = 4;
@@ -141,6 +145,7 @@ private:
 	Transform transform_ = Transform::Identity;
 	BayerFormat::Order bayerOrder_ = BayerFormat::RGGB;
 	Rectangle analogCrop_;
+	Size sensorSize_;
 	Size activeArea_;
 	std::array<linkInfo, LinkCount> links_;
 
