@@ -74,9 +74,14 @@ private:
 	unsigned int pdafRefocusFrames_ = 5;
 	unsigned int pdafMaxJumps_ = 3;
 	unsigned int pdafZone_ = 4;
+	int32_t pdafFineRange_ = 32;
 
 	/* Phase detection state */
 	unsigned int pdafJumps_ = 0;
+	static constexpr unsigned int kMaxFineExtensions = 6;
+	unsigned int fineExtensions_ = 0;
+	bool fromPdaf_ = false;
+	int32_t fineHalfRange_ = 0;
 	unsigned int pdafOffFrames_ = 0;
 
 	controls::AfModeEnum mode_;
