@@ -49,7 +49,27 @@ static constexpr float kMinPeakRise = 0.1f;
  *     rescanRatio: 0.75		# rescan below this fraction of the focused sharpness
  *     rescanFrames: 6		# for about this many statistics
  *     sceneChange: 0.25		# relative brightness change that marks a new scene
+ *     pdaf:			# optional, phase detection pixels
+ *       pairs: [ [ 0, 1, 1 ], [ 3, 2, 0 ] ]	# row of A, row of B, column, in the period
+ *       columns: [ 2, 10 ]	# pixel of each sample column in the period of 16
+ *       dacPerPixel: 23		# lens units per pixel of phase
+ *       offset: 0		# phase in focus, pixels
+ *       minConfidence: 0.6	# normalised correlation of the detail
+ *       maxShift: 96		# pixels
+ *       focusedError: 1.5	# pixels, end of the jumps
+ *       refocusError: 4		# pixels, refocus when focused
+ *       refocusFrames: 5
+ *       maxJumps: 3
  * \endcode
+ *
+ * With phase detection (PD) pixels, the statistics carry for each zone of a
+ * 3x3 grid the mean of every PD sample of the period of 16x16 pixels over
+ * the periods of a column. The pairs of shielded pixels (A, B) of the central
+ * zone give two profiles, with one sample every 16 / pairs pixels, whose
+ * shift is the phase. A scan then starts by moving the lens straight to the
+ * position the phase gives, a few times if needed, and refines with the fine
+ * contrast pass only; without a reliable phase it scans the whole range. In
+ * continuous mode a phase error that stays large also starts a new scan.
  */
 
 int Af::init(IPAContext &context, const ValueNode &tuningData)
@@ -63,6 +83,35 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
 	sceneChange_ = tuningData["sceneChange"].get<float>(0.25f);
 	/* Lens position when a scan finds no clear peak: -1 is the lens' minimum */
 	fallbackPosition_ = tuningData["fallbackPosition"].get<int32_t>(-1);
+
+	const ValueNode &pd = tuningData["pdaf"];
+	if (pd.isDictionary()) {
+		std::vector<unsigned int> columns =
+			pd["columns"].get<std::vector<unsigned int>>().value_or(std::vector<unsigned int>{});
+		for (const ValueNode &pair : pd["pairs"].asList()) {
+			std::vector<unsigned int> v =
+				pair.get<std::vector<unsigned int>>().value_or(std::vector<unsigned int>{});
+			if (v.size() != 3 || v[2] >= columns.size() || columns[v[2]] >= 16) {
+				LOG(IPASoftIspAf, Error) << "Invalid PDAF pair";
+				return -EINVAL;
+			}
+			pdafPairs_.push_back({ v[0], v[1], v[2], columns[v[2]] });
+		}
+		std::sort(pdafPairs_.begin(), pdafPairs_.end(),
+			  [](const PdafPair &a, const PdafPair &b) { return a.x < b.x; });
+		pdafDacPerPixel_ = pd["dacPerPixel"].get<float>(0.0f);
+		pdafOffset_ = pd["offset"].get<float>(0.0f);
+		pdafMinConfidence_ = pd["minConfidence"].get<float>(0.6f);
+		pdafMaxShift_ = pd["maxShift"].get<float>(96.0f);
+		pdafFocusedError_ = pd["focusedError"].get<float>(1.5f);
+		pdafRefocusError_ = pd["refocusError"].get<float>(4.0f);
+		pdafRefocusFrames_ = pd["refocusFrames"].get<uint32_t>(5);
+		pdafMaxJumps_ = pd["maxJumps"].get<uint32_t>(3);
+		if (pdafPairs_.empty() || pdafDacPerPixel_ == 0.0f)
+			pdafPairs_.clear();
+		else
+			LOG(IPASoftIspAf, Debug) << "Phase detection with " << pdafPairs_.size() << " pairs";
+	}
 
 	if (coarseStep_ <= 0 || fineStep_ <= 0 || fineStep_ > coarseStep_) {
 		LOG(IPASoftIspAf, Error) << "Invalid scan steps";
@@ -134,6 +183,14 @@ void Af::moveLens(IPAContext &context, int32_t position)
 
 void Af::startScan(IPAContext &context)
 {
+	/* With phase detection, the next statistics decide where to jump */
+	if (!pdafPairs_.empty()) {
+		state_ = State::PdafJump;
+		pdafJumps_ = 0;
+		settleUntil_ = lastFrame_;
+		return;
+	}
+
 	state_ = State::Coarse;
 	step_ = coarseStep_;
 	passEnd_ = context.configuration.lens.maxPosition;
@@ -141,6 +198,141 @@ void Af::startScan(IPAContext &context)
 	minSharpness_ = std::numeric_limits<float>::max();
 	bestPosition_ = context.configuration.lens.minPosition;
 	moveLens(context, context.configuration.lens.minPosition);
+}
+
+/* The fine pass around \a centre, then the best position */
+void Af::startFinePass(IPAContext &context, int32_t centre)
+{
+	state_ = State::Fine;
+	step_ = fineStep_;
+	bestSharpness_ = -1.0f;
+	minSharpness_ = std::numeric_limits<float>::max();
+	bestPosition_ = centre;
+	passEnd_ = centre + coarseStep_ - fineStep_;
+	moveLens(context, centre - coarseStep_ + fineStep_);
+}
+
+/*
+ * Phase of the central zone, in pixels, from the normalised correlation of the
+ * A and B profiles. False without PD statistics, or with too little detail.
+ */
+bool Af::measurePhase(const SwIspStats *stats, float &phase, float &confidence) const
+{
+	if (!stats->pdafValid || pdafPairs_.empty())
+		return false;
+
+	const unsigned int tc = stats->pdafTileCols;
+	const unsigned int tiles = stats->pdafTileRows * tc;
+	const unsigned int length = stats->pdafLength;
+	const unsigned int zones = SwIspStats::kPdafZonesX * SwIspStats::kPdafZonesY;
+	if (pdafZone_ >= zones || !length)
+		return false;
+
+	for (const PdafPair &p : pdafPairs_)
+		if (p.rowA >= stats->pdafTileRows || p.rowB >= stats->pdafTileRows || p.col >= tc)
+			return false;
+
+	/* Interleave the pairs: one sample every 16 / pairs pixels */
+	const unsigned int n = pdafPairs_.size();
+	const float *zone = &stats->pdaf[pdafZone_ * tiles * length];
+	std::vector<float> a(n * length), b(n * length);
+	for (unsigned int k = 0; k < length; k++) {
+		for (unsigned int i = 0; i < n; i++) {
+			const PdafPair &p = pdafPairs_[i];
+			a[k * n + i] = zone[(p.rowA * tc + p.col) * length + k];
+			b[k * n + i] = zone[(p.rowB * tc + p.col) * length + k];
+		}
+	}
+
+	/*
+	 * Remove the slow trends (shading, gradients of the scene), which are
+	 * the same in A and B and would make any shift look correlated: keep
+	 * the detail, the difference from a moving mean of 9 samples.
+	 */
+	auto detrend = [](std::vector<float> &v) {
+		constexpr int half = 4;
+		const int size = v.size();
+		std::vector<float> out(size);
+		for (int i = 0; i < size; i++) {
+			float sum = 0;
+			for (int k = -half; k <= half; k++)
+				sum += v[std::clamp(i + k, 0, size - 1)];
+			out[i] = v[i] - sum / (2 * half + 1);
+		}
+		v = std::move(out);
+	};
+	detrend(a);
+	detrend(b);
+
+	auto normalise = [](std::vector<float> &v) {
+		double sum = 0, sum2 = 0;
+		for (float x : v) {
+			sum += x;
+			sum2 += x * x;
+		}
+		const double mean = sum / v.size();
+		const double sd = std::sqrt(std::max(sum2 / v.size() - mean * mean, 0.0));
+		for (float &x : v)
+			x = sd > 0 ? (x - mean) / sd : 0.0f;
+		return sd;
+	};
+	/* A flat zone has no phase */
+	if (normalise(a) < 0.1 || normalise(b) < 0.1)
+		return false;
+
+	const float spacing = 16.0f / n;
+	const int maxShift = std::min<int>(pdafMaxShift_ / spacing, a.size() / 3);
+	std::vector<float> corr;
+	for (int s = -maxShift; s <= maxShift; s++) {
+		double c = 0;
+		unsigned int count = 0;
+		for (int i = std::max(0, s); i < static_cast<int>(a.size()) + std::min(0, s); i++) {
+			c += a[i] * b[i - s];
+			count++;
+		}
+		corr.push_back(count ? c / count : 0);
+	}
+
+	const auto best = std::max_element(corr.begin(), corr.end());
+	const int i = best - corr.begin();
+	float frac = 0.0f;
+	if (i > 0 && i + 1 < static_cast<int>(corr.size())) {
+		const float d = corr[i - 1] - 2 * corr[i] + corr[i + 1];
+		if (d < 0)
+			frac = 0.5f * (corr[i - 1] - corr[i + 1]) / d;
+	}
+	/* At the edge of the search the true phase may be larger */
+	if (i == 0 || i + 1 == static_cast<int>(corr.size()))
+		return false;
+
+	phase = (i - maxShift + frac) * spacing;
+	confidence = *best;
+	return true;
+}
+
+/*
+ * One step of the jumps: move to the position the phase gives, or end them.
+ * False when the phase can't be used, to fall back to the contrast scan.
+ */
+bool Af::pdafJump(IPAContext &context, const SwIspStats *stats)
+{
+	float phase, confidence;
+	if (!measurePhase(stats, phase, confidence) || confidence < pdafMinConfidence_)
+		return false;
+
+	const float error = phase - pdafOffset_;
+	LOG(IPASoftIspAf, Debug)
+		<< "PD at " << position_ << ": phase " << phase << " px, confidence "
+		<< confidence << ", jump " << pdafJumps_;
+
+	if (std::abs(error) <= pdafFocusedError_ || pdafJumps_ >= pdafMaxJumps_) {
+		startFinePass(context, position_);
+		return true;
+	}
+
+	pdafJumps_++;
+	moveLens(context, position_ + std::lround(error * pdafDacPerPixel_));
+	return true;
 }
 
 /* Go from the coarse pass to the fine one, or from the fine pass to the best position */
@@ -193,6 +385,7 @@ void Af::process(IPAContext &context, const uint32_t frame,
 	switch (state_) {
 	case State::Coarse:
 	case State::Fine:
+	case State::PdafJump:
 		afState = controls::AfStateScanning;
 		break;
 	case State::Focused:
@@ -206,12 +399,36 @@ void Af::process(IPAContext &context, const uint32_t frame,
 
 	lastFrame_ = frame;
 
+	if (!pdafPairs_.empty() && stats->valid) {
+		float phase, confidence;
+		if (measurePhase(stats, phase, confidence))
+			LOG(IPASoftIspAf, Debug)
+				<< "frame " << frame << " pd " << stats->pdafSequence
+				<< " lens " << position_ << " phase " << phase
+				<< " conf " << confidence;
+	}
+
 	if (!stats->valid || state_ == State::Idle || frame < settleUntil_)
 		return;
 
 	const float sharpness = stats->sum_.g()
 				      ? static_cast<float>(stats->sharpness_) / stats->sum_.g()
 				      : 0.0f;
+
+	if (state_ == State::PdafJump) {
+		if (!pdafJump(context, stats)) {
+			/* No usable phase: scan the whole range */
+			LOG(IPASoftIspAf, Debug) << "No reliable phase, contrast scan";
+			state_ = State::Coarse;
+			step_ = coarseStep_;
+			passEnd_ = context.configuration.lens.maxPosition;
+			bestSharpness_ = -1.0f;
+			minSharpness_ = std::numeric_limits<float>::max();
+			bestPosition_ = context.configuration.lens.minPosition;
+			moveLens(context, context.configuration.lens.minPosition);
+		}
+		return;
+	}
 
 	if (state_ == State::Focused) {
 		if (mode_ != controls::AfModeContinuous)
@@ -252,6 +469,20 @@ void Af::process(IPAContext &context, const uint32_t frame,
 			}
 		}
 		lastLevel_ = level;
+
+		/* A reliable phase error that lasts means the subject moved */
+		float phase, confidence;
+		if (measurePhase(stats, phase, confidence) && confidence >= pdafMinConfidence_ &&
+		    std::abs(phase - pdafOffset_) > pdafRefocusError_) {
+			if (++pdafOffFrames_ >= pdafRefocusFrames_) {
+				LOG(IPASoftIspAf, Debug) << "Phase " << phase << " px, refocusing";
+				pdafOffFrames_ = 0;
+				startScan(context);
+				return;
+			}
+		} else {
+			pdafOffFrames_ = 0;
+		}
 
 		/*
 		 * A sharpness staying well below the focused one also means the

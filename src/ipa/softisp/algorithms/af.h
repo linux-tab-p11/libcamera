@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include <libcamera/control_ids.h>
 
 #include "algorithm.h"
@@ -35,11 +37,21 @@ private:
 		Coarse,
 		Fine,
 		Focused,
+		PdafJump,
+	};
+
+	/* Phase detection: A and B samples of a pair, in the period of 16x16 */
+	struct PdafPair {
+		unsigned int rowA, rowB, col;
+		unsigned int x;		/* pixel of the column in the period */
 	};
 
 	void startScan(IPAContext &context);
 	void moveLens(IPAContext &context, int32_t position);
 	void finishPass(IPAContext &context);
+	bool measurePhase(const SwIspStats *stats, float &phase, float &confidence) const;
+	bool pdafJump(IPAContext &context, const SwIspStats *stats);
+	void startFinePass(IPAContext &context, int32_t centre);
 
 	/* Tuning */
 	int32_t coarseStep_;
@@ -50,6 +62,22 @@ private:
 	unsigned int rescanFrames_;
 	float sceneChange_;
 	int32_t fallbackPosition_;
+
+	/* Phase detection tuning */
+	std::vector<PdafPair> pdafPairs_;
+	float pdafDacPerPixel_ = 0.0f;
+	float pdafOffset_ = 0.0f;
+	float pdafMinConfidence_ = 0.6f;
+	float pdafMaxShift_ = 96.0f;
+	float pdafFocusedError_ = 1.5f;
+	float pdafRefocusError_ = 4.0f;
+	unsigned int pdafRefocusFrames_ = 5;
+	unsigned int pdafMaxJumps_ = 3;
+	unsigned int pdafZone_ = 4;
+
+	/* Phase detection state */
+	unsigned int pdafJumps_ = 0;
+	unsigned int pdafOffFrames_ = 0;
 
 	controls::AfModeEnum mode_;
 	State state_;
