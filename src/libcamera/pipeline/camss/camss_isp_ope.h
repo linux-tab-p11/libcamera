@@ -117,6 +117,7 @@ private:
 	std::vector<float> pdaf_;
 	uint32_t pdafSequence_ = 0;
 	unsigned int pdafTileRows_ = 0, pdafTileCols_ = 0, pdafLength_ = 0;
+	Size pdafFrameSize_;
 	bool useVfeStats_ = true;
 	std::unique_ptr<V4L2Subdevice> proc_;
 	std::unique_ptr<V4L2Subdevice> disp_;
