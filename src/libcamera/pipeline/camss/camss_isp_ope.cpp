@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <libcamera/base/log.h>
@@ -468,6 +470,8 @@ int CamssIspOpe::configure(const StreamConfiguration &inputCfg,
 	int ret = ipa_->configure(configInfo);
 	if (ret < 0)
 		return ret;
+
+	inputSize_ = inputCfg.size;
 
 	ret = stats_->configure(inputCfg);
 	if (ret < 0)
@@ -931,6 +935,32 @@ void CamssIspOpe::vfeStatsReady(const camss_stats_tfe &stats)
 
 	*vfeStats_ = stats;
 	vfeStatsValid_ = true;
+
+	/*
+	 * DEBUG: dump the tintless grid every 30 frames, or every 6 frames to
+	 * numbered files with a %u in the path
+	 */
+	static const char *tlDump = getenv("LIBCAMERA_CAMSS_TL_DUMP");
+	const bool numbered = tlDump && strstr(tlDump, "%u");
+	if (tlDump && (stats.flags & CAMSS_STATS_FL_TL_BG) &&
+	    !(stats.sequence % (numbered ? 6 : 30))) {
+		char path[256];
+		if (numbered)
+			snprintf(path, sizeof(path), tlDump, stats.sequence);
+		else
+			snprintf(path, sizeof(path), "%s", tlDump);
+		FILE *f = fopen(path, "w");
+		if (f) {
+			fprintf(f, "# seq %u x %u y %u w %u h %u\n", stats.sequence,
+				stats.tl_x, stats.tl_y, stats.tl_region_width,
+				stats.tl_region_height);
+			for (const camss_stats_bg_region &r : stats.tl_bg)
+				fprintf(f, "%u %u %u %u %u %u %u %u\n",
+					r.sum[0], r.sum[1], r.sum[2], r.sum[3],
+					r.count[0], r.count[1], r.count[2], r.count[3]);
+			fclose(f);
+		}
+	}
 }
 
 /*
@@ -1002,6 +1032,46 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 	 * of the frame, relative to the luminance there. The algorithms divide
 	 * the sharpness by the green sum, scale it to keep the ratio.
 	 */
+	/*
+	 * The tintless grid, already through the lens shading gains of the
+	 * tables (by the VFE camera). Regions with more than a few saturated
+	 * pixels, which the VFE leaves out of the sums, have no mean.
+	 */
+	stats.tintlessValid = (vfeStats_->flags & CAMSS_STATS_FL_TL_BG) &&
+			      !inputSize_.isNull() && vfeStats_->tl_region_width &&
+			      vfeStats_->tl_region_height;
+	if (stats.tintlessValid) {
+		const unsigned int full = vfeStats_->tl_region_width *
+					  vfeStats_->tl_region_height / 4;
+
+		for (unsigned int i = 0; i < SwIspStats::kTintlessRegions; i++) {
+			const camss_stats_bg_region &region = vfeStats_->tl_bg[i];
+			RGB<float> &mean = stats.tintless[i];
+			bool complete = true;
+
+			for (unsigned int c = 0; c < 4; c++)
+				complete &= region.count[c] && region.count[c] * 50 >= full * 49;
+			if (!complete) {
+				mean = RGB<float>({ 0.0f, 0.0f, 0.0f });
+				continue;
+			}
+
+			mean = RGB<float>({
+				static_cast<float>(region.sum[2]) / region.count[2] - black,
+				(static_cast<float>(region.sum[0]) / region.count[0] +
+				 static_cast<float>(region.sum[1]) / region.count[1]) / 2 - black,
+				static_cast<float>(region.sum[3]) / region.count[3] - black,
+			});
+		}
+
+		stats.tintlessStepX = static_cast<float>(vfeStats_->tl_region_width) / inputSize_.width;
+		stats.tintlessStepY = static_cast<float>(vfeStats_->tl_region_height) / inputSize_.height;
+		stats.tintlessX0 = static_cast<float>(vfeStats_->tl_x) / inputSize_.width +
+				   stats.tintlessStepX / 2;
+		stats.tintlessY0 = static_cast<float>(vfeStats_->tl_y) / inputSize_.height +
+				   stats.tintlessStepY / 2;
+	}
+
 	if (vfeStats_->flags & CAMSS_STATS_FL_BAF) {
 		uint64_t sharpness = 0, luma = 0;
 

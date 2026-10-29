@@ -87,6 +87,28 @@ struct SwIspStats {
 	 * \brief Timestamp of the frame of rowSums, in nanoseconds
 	 */
 	uint64_t rowSumsTimestamp;
+	/**
+	 * \brief Size of the grid of the tintless statistics
+	 */
+	static constexpr unsigned int kTintlessGridWidth = 32;
+	static constexpr unsigned int kTintlessGridHeight = 24;
+	static constexpr unsigned int kTintlessRegions = kTintlessGridWidth * kTintlessGridHeight;
+	/**
+	 * \brief True if the tintless statistics are valid
+	 */
+	bool tintlessValid;
+	/**
+	 * \brief Means of the colour channels of the regions of a grid over
+	 * the frame, after the lens shading correction without the tintless
+	 * one, with the black level subtracted, on 8 bits, row-major. A green
+	 * mean of zero marks a region with saturated pixels.
+	 */
+	std::array<RGB<float>, kTintlessRegions> tintless;
+	/**
+	 * \brief Centre of the first region and distance between the centres
+	 * of the regions, relative to the frame size
+	 */
+	float tintlessX0, tintlessY0, tintlessStepX, tintlessStepY;
 };
 
 } /* namespace libcamera */

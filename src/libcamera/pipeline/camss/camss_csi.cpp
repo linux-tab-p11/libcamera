@@ -324,6 +324,7 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 	/* Geometry to map the lens shading grids to the image */
 	transform_ = transform;
 	bayerOrder_ = BayerFormat::fromMbusCode(sensorFormat.code).order;
+	sensorSize_ = sensorFormat.size;
 	IPACameraSensorInfo sensorInfo;
 	if (!sensor_->sensorInfo(&sensorInfo)) {
 		analogCrop_ = sensorInfo.analogCrop;
@@ -422,7 +423,7 @@ int CamssCsiCamera::startStats()
 		return ret;
 
 	for (std::unique_ptr<FrameBuffer> &buffer : statsBuffers_) {
-		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::Read);
+		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::ReadWrite);
 		if (!map.isValid() || map.planes()[0].size() < sizeof(camss_stats_tfe)) {
 			stopStats();
 			return -ENOMEM;
@@ -467,12 +468,83 @@ void CamssCsiCamera::statsBufferReady(FrameBuffer *buffer)
 	if (it == statsMaps_.end())
 		return;
 
-	const auto *stats =
-		reinterpret_cast<const camss_stats_tfe *>(it->second.planes()[0].data());
+	auto *stats = reinterpret_cast<camss_stats_tfe *>(it->second.planes()[0].data());
+	if (stats->flags & CAMSS_STATS_FL_TL_BG)
+		correctTintlessStats(*stats);
 	if (stats->flags)
 		statsReady.emit(*stats);
 
 	stats_->queueBuffer(buffer);
+}
+
+/*
+ * The tintless grid of the VFE samples the pixels before the lens shading
+ * correction. Apply to its sums the gains of the mesh without the tintless
+ * correction, at the centres of the regions, to leave the residual colour
+ * shading of the tables. Without a mesh yet the statistics are not valid.
+ */
+static_assert(DebayerParams::kTintlessGridWidth == CAMSS_LSC_MESH_WIDTH &&
+	      DebayerParams::kTintlessGridHeight == CAMSS_LSC_MESH_HEIGHT);
+
+void CamssCsiCamera::correctTintlessStats(camss_stats_tfe &stats) const
+{
+	constexpr unsigned int meshW = CAMSS_LSC_MESH_WIDTH;
+	constexpr unsigned int meshH = CAMSS_LSC_MESH_HEIGHT;
+
+	if (baseLsc_.size() != 4 * meshW * meshH || sensorSize_.isNull()) {
+		stats.flags &= ~CAMSS_STATS_FL_TL_BG;
+		return;
+	}
+
+	/* Mesh position of each channel of the statistics (Gr, Gb, R, B) */
+	static constexpr unsigned int R = 0, Gr = 1, Gb = 2, B = 3;
+	static constexpr unsigned int statsChannel[4] = { Gr, Gb, R, B };
+	unsigned int channel[4];
+	switch (bayerOrder_) {
+	case BayerFormat::BGGR:
+		channel[0] = B; channel[1] = Gb; channel[2] = Gr; channel[3] = R;
+		break;
+	case BayerFormat::GBRG:
+		channel[0] = Gb; channel[1] = B; channel[2] = R; channel[3] = Gr;
+		break;
+	case BayerFormat::GRBG:
+		channel[0] = Gr; channel[1] = R; channel[2] = B; channel[3] = Gb;
+		break;
+	case BayerFormat::RGGB:
+	default:
+		channel[0] = R; channel[1] = Gr; channel[2] = Gb; channel[3] = B;
+		break;
+	}
+	unsigned int pos[4];
+	for (unsigned int c = 0; c < 4; c++)
+		for (unsigned int p = 0; p < 4; p++)
+			if (channel[p] == statsChannel[c])
+				pos[c] = p;
+
+	for (unsigned int ry = 0; ry < CAMSS_STATS_TL_GRID_HEIGHT; ry++) {
+		float fy = (stats.tl_y + (ry + 0.5f) * stats.tl_region_height) / sensorSize_.height;
+		float gy = std::clamp(fy, 0.0f, 1.0f) * (meshH - 1);
+		unsigned int y0 = std::min(static_cast<unsigned int>(gy), meshH - 2);
+		float wy = gy - y0;
+
+		for (unsigned int rx = 0; rx < CAMSS_STATS_TL_GRID_WIDTH; rx++) {
+			float fx = (stats.tl_x + (rx + 0.5f) * stats.tl_region_width) / sensorSize_.width;
+			float gx = std::clamp(fx, 0.0f, 1.0f) * (meshW - 1);
+			unsigned int x0 = std::min(static_cast<unsigned int>(gx), meshW - 2);
+			float wx = gx - x0;
+			camss_stats_bg_region &region =
+				stats.tl_bg[ry * CAMSS_STATS_TL_GRID_WIDTH + rx];
+
+			for (unsigned int c = 0; c < 4; c++) {
+				const float *g = &baseLsc_[pos[c] * meshW * meshH];
+				float gain = (g[y0 * meshW + x0] * (1 - wx) + g[y0 * meshW + x0 + 1] * wx) * (1 - wy) +
+					     (g[(y0 + 1) * meshW + x0] * (1 - wx) + g[(y0 + 1) * meshW + x0 + 1] * wx) * wy;
+				float n = region.count[c];
+				float sum = (region.sum[c] - lscBlack_ * n) * gain + lscBlack_ * n;
+				region.sum[c] = static_cast<uint32_t>(std::max(sum, 0.0f));
+			}
+		}
+	}
 }
 
 int CamssCsiCamera::startParams()
@@ -501,6 +573,7 @@ int CamssCsiCamera::startParams()
 	}
 
 	lastLsc_.clear();
+	baseLsc_.clear();
 	return 0;
 }
 
@@ -564,6 +637,7 @@ void CamssCsiCamera::updateParams(const DebayerParams &params)
 	}
 
 	std::vector<uint16_t> lsc(4 * meshW * meshH + 1);
+	std::vector<float> base(4 * meshW * meshH);
 	for (unsigned int y = 0; y < meshH; y++) {
 		float fy = static_cast<float>(y) / (meshH - 1);
 		if (vflip)
@@ -586,12 +660,17 @@ void CamssCsiCamera::updateParams(const DebayerParams &params)
 				const auto &g = params.lscGains[channel[pos]];
 				float v = (g[y0 * gridW + x0] * (1 - wx) + g[y0 * gridW + x0 + 1] * wx) * (1 - wy) +
 					  (g[(y0 + 1) * gridW + x0] * (1 - wx) + g[(y0 + 1) * gridW + x0 + 1] * wx) * wy;
+				base[pos * meshW * meshH + y * meshW + x] = v;
+				if (params.tintlessEnabled && channel[pos] != Gr && channel[pos] != Gb)
+					v *= params.tintlessGains[channel[pos] == R ? 0 : 1][y * meshW + x];
 				lsc[pos * meshW * meshH + y * meshW + x] =
 					std::clamp(std::lround(v * 1024.0f), 0L, 0x1fffL);
 			}
 		}
 	}
 	lsc.back() = std::clamp(std::lround(params.blackLevel.g() * 65535.0f), 0L, 65535L);
+	baseLsc_ = std::move(base);
+	lscBlack_ = params.blackLevel.g() * 255.0f;
 
 	if (lsc == lastLsc_ || freeParamsBuffers_.empty())
 		return;
@@ -612,7 +691,9 @@ void CamssCsiCamera::updateParams(const DebayerParams &params)
 
 	LOG(Camss, Debug)
 		<< "VFE lens shading: centre " << block->gain[0][6 * meshW + 8]
-		<< ", corner " << block->gain[0][0] << " (Q10)";
+		<< ", corner " << block->gain[0][0] << " " << block->gain[1][0]
+		<< " " << block->gain[2][0] << " " << block->gain[3][0]
+		<< " (Q10), tintless " << params.tintlessEnabled;
 }
 
 FrameBuffer *CamssCsiCamera::queueBuffer(Request *request, FrameBuffer *rawBuffer)

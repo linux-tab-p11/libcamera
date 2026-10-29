@@ -39,6 +39,17 @@ struct DebayerParams {
 	std::array<float, kLscMaxGridSize * kLscMaxGridSize> lscGains[4] = {};
 
 	/*
+	 * Correction of the residual colour shading left by the lens shading
+	 * grids (tintless): gains for the red and the blue channels on a grid
+	 * of nodes spanning the frame, edges included, in the frame
+	 * orientation, stored row-major. They multiply the lens shading gains.
+	 */
+	static constexpr unsigned int kTintlessGridWidth = 17;
+	static constexpr unsigned int kTintlessGridHeight = 13;
+	bool tintlessEnabled = false;
+	std::array<float, kTintlessGridWidth * kTintlessGridHeight> tintlessGains[2] = {};
+
+	/*
 	 * Phase detection autofocus pixels, corrected from their same colour
 	 * horizontal neighbours: a pattern repeated with the given period over
 	 * the pixel array, in the frame orientation, in modes without binning.
