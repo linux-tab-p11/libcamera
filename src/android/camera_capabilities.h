@@ -97,4 +97,8 @@ private:
 	std::set<int32_t> availableCharacteristicsKeys_;
 	std::set<int32_t> availableRequestKeys_;
 	std::set<int32_t> availableResultKeys_;
+
+	/* The camera has an autofocus, and takes autofocus windows */
+	bool afAvailable_ = false;
+	bool afWindowsAvailable_ = false;
 };
