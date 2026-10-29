@@ -49,9 +49,12 @@ private:
 	void startScan(IPAContext &context);
 	void moveLens(IPAContext &context, int32_t position);
 	void finishPass(IPAContext &context);
-	bool measurePhase(const SwIspStats *stats, float &phase, float &confidence) const;
+	bool measurePhase(const SwIspStats *stats, unsigned int zone,
+			  float &phase, float &confidence) const;
+	int selectZone(const SwIspStats *stats, float &phase, float &confidence) const;
 	bool pdafJump(IPAContext &context, const SwIspStats *stats);
 	void startFinePass(IPAContext &context, int32_t centre);
+	void finishPdaf(IPAContext &context);
 
 	/* Tuning */
 	int32_t coarseStep_;
@@ -73,7 +76,11 @@ private:
 	float pdafRefocusError_ = 4.0f;
 	unsigned int pdafRefocusFrames_ = 5;
 	unsigned int pdafMaxJumps_ = 3;
-	unsigned int pdafZone_ = 4;
+	static constexpr unsigned int kCentreZone = 4;
+	unsigned int pdafZone_ = kCentreZone;
+	float pdafCentreBonus_ = 0.05f;
+	float pdafCrossBonus_ = 0.02f;
+	float pdafSideError_ = 0.5f;
 	int32_t pdafFineRange_ = 32;
 
 	/* Phase detection state */

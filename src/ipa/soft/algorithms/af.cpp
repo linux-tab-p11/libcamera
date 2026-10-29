@@ -61,13 +61,18 @@ static constexpr float kMinPeakRise = 0.1f;
  *       refocusFrames: 5
  *       maxJumps: 3
  *       fineRange: 32		# half range of the fine pass after the jumps
+ *       centreBonus: 0.05	# zone choice: confidence bonus of the centre
+ *       crossBonus: 0.02	# and of the zones beside it
+ *       sideError: 0.5		# pixels, end of the jumps outside the centre
  * \endcode
  *
  * With phase detection (PD) pixels, the statistics carry for each zone of a
  * 3x3 grid the mean of every PD sample of the period of 16x16 pixels over
  * the periods of a column. The pairs of shielded pixels (A, B) of the central
  * zone give two profiles, with one sample every 16 / pairs pixels, whose
- * shift is the phase. A scan then starts by moving the lens straight to the
+ * shift is the phase. A search focuses on the zone with the most reliable
+ * phase, the centre first when about as reliable; outside the centre, which
+ * the contrast statistics cover alone, it converges on the phase only. A scan then starts by moving the lens straight to the
  * position the phase gives, a few times if needed, and refines with the fine
  * contrast pass only; without a reliable phase it scans the whole range. In
  * continuous mode a phase error that stays large also starts a new scan.
@@ -109,6 +114,9 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
 		pdafRefocusFrames_ = pd["refocusFrames"].get<uint32_t>(5);
 		pdafMaxJumps_ = pd["maxJumps"].get<uint32_t>(3);
 		pdafFineRange_ = pd["fineRange"].get<int32_t>(2 * fineStep_);
+		pdafCentreBonus_ = pd["centreBonus"].get<float>(0.05f);
+		pdafCrossBonus_ = pd["crossBonus"].get<float>(0.02f);
+		pdafSideError_ = pd["sideError"].get<float>(0.5f);
 		if (pdafPairs_.empty() || pdafDacPerPixel_ == 0.0f)
 			pdafPairs_.clear();
 		else
@@ -220,10 +228,11 @@ void Af::startFinePass(IPAContext &context, int32_t centre)
 }
 
 /*
- * Phase of the central zone, in pixels, from the normalised correlation of the
+ * Phase of a zone, in pixels, from the normalised correlation of the
  * A and B profiles. False without PD statistics, or with too little detail.
  */
-bool Af::measurePhase(const SwIspStats *stats, float &phase, float &confidence) const
+bool Af::measurePhase(const SwIspStats *stats, unsigned int zone,
+		      float &phase, float &confidence) const
 {
 	if (!stats->pdafValid || pdafPairs_.empty())
 		return false;
@@ -232,7 +241,7 @@ bool Af::measurePhase(const SwIspStats *stats, float &phase, float &confidence) 
 	const unsigned int tiles = stats->pdafTileRows * tc;
 	const unsigned int length = stats->pdafLength;
 	const unsigned int zones = SwIspStats::kPdafZonesX * SwIspStats::kPdafZonesY;
-	if (pdafZone_ >= zones || !length)
+	if (zone >= zones || !length)
 		return false;
 
 	for (const PdafPair &p : pdafPairs_)
@@ -241,13 +250,13 @@ bool Af::measurePhase(const SwIspStats *stats, float &phase, float &confidence) 
 
 	/* Interleave the pairs: one sample every 16 / pairs pixels */
 	const unsigned int n = pdafPairs_.size();
-	const float *zone = &stats->pdaf[pdafZone_ * tiles * length];
+	const float *profiles = &stats->pdaf[zone * tiles * length];
 	std::vector<float> a(n * length), b(n * length);
 	for (unsigned int k = 0; k < length; k++) {
 		for (unsigned int i = 0; i < n; i++) {
 			const PdafPair &p = pdafPairs_[i];
-			a[k * n + i] = zone[(p.rowA * tc + p.col) * length + k];
-			b[k * n + i] = zone[(p.rowB * tc + p.col) * length + k];
+			a[k * n + i] = profiles[(p.rowA * tc + p.col) * length + k];
+			b[k * n + i] = profiles[(p.rowB * tc + p.col) * length + k];
 		}
 	}
 
@@ -318,21 +327,70 @@ bool Af::measurePhase(const SwIspStats *stats, float &phase, float &confidence) 
 }
 
 /*
+ * The zone to focus on: the one with the most reliable phase, with a small
+ * preference for the centre and then for the zones beside it. -1 without any
+ * reliable zone.
+ */
+int Af::selectZone(const SwIspStats *stats, float &phase, float &confidence) const
+{
+	constexpr unsigned int zx = SwIspStats::kPdafZonesX;
+	constexpr unsigned int zy = SwIspStats::kPdafZonesY;
+	int best = -1;
+	float bestScore = 0.0f;
+
+	for (unsigned int z = 0; z < zx * zy; z++) {
+		float p, c;
+		if (!measurePhase(stats, z, p, c) || c < pdafMinConfidence_)
+			continue;
+
+		const bool cross = z % zx == zx / 2 || z / zx == zy / 2;
+		const float score = c + (z == kCentreZone ? pdafCentreBonus_
+					 : cross ? pdafCrossBonus_ : 0.0f);
+		if (best < 0 || score > bestScore) {
+			best = z;
+			bestScore = score;
+			phase = p;
+			confidence = c;
+		}
+	}
+
+	return best;
+}
+
+/*
  * One step of the jumps: move to the position the phase gives, or end them.
  * False when the phase can't be used, to fall back to the contrast scan.
  */
 bool Af::pdafJump(IPAContext &context, const SwIspStats *stats)
 {
 	float phase, confidence;
-	if (!measurePhase(stats, phase, confidence) || confidence < pdafMinConfidence_)
+
+	/* The first measurement of a search picks the zone, the jumps keep it */
+	if (!pdafJumps_) {
+		int zone = selectZone(stats, phase, confidence);
+		if (zone < 0)
+			return false;
+		pdafZone_ = zone;
+	} else if (!measurePhase(stats, pdafZone_, phase, confidence) ||
+		   confidence < pdafMinConfidence_) {
 		return false;
+	}
 
 	const float error = phase - pdafOffset_;
 	LOG(IPASoftAf, Debug)
-		<< "PD at " << position_ << ": phase " << phase << " px, confidence "
-		<< confidence << ", jump " << pdafJumps_;
+		<< "PD zone " << pdafZone_ << " at " << position_ << ": phase "
+		<< phase << " px, confidence " << confidence << ", jump " << pdafJumps_;
 
-	if (std::abs(error) <= pdafFocusedError_ || pdafJumps_ >= pdafMaxJumps_) {
+	/*
+	 * The contrast statistics cover the centre only: outside it, converge
+	 * on the phase alone, closer to zero.
+	 */
+	if (pdafZone_ != kCentreZone) {
+		if (std::abs(error) <= pdafSideError_ || pdafJumps_ >= pdafMaxJumps_ + 2) {
+			finishPdaf(context);
+			return true;
+		}
+	} else if (std::abs(error) <= pdafFocusedError_ || pdafJumps_ >= pdafMaxJumps_) {
 		fromPdaf_ = true;
 		startFinePass(context, position_);
 		return true;
@@ -341,6 +399,18 @@ bool Af::pdafJump(IPAContext &context, const SwIspStats *stats)
 	pdafJumps_++;
 	moveLens(context, position_ + std::lround(error * pdafDacPerPixel_));
 	return true;
+}
+
+/* Focused where the phase jumps ended, outside the contrast statistics */
+void Af::finishPdaf(IPAContext &context)
+{
+	state_ = State::Focused;
+	reference_ = 0.0f;
+	lowFrames_ = 0;
+	focusedLevel_ = 0.0f;
+	sceneChanged_ = false;
+	stableFrames_ = 0;
+	LOG(IPASoftAf, Debug) << "Focused at " << position_ << " on zone " << pdafZone_;
 }
 
 /* Go from the coarse pass to the fine one, or from the fine pass to the best position */
@@ -451,7 +521,7 @@ void Af::process(IPAContext &context, const uint32_t frame,
 
 	if (!pdafPairs_.empty() && stats->valid) {
 		float phase, confidence;
-		if (measurePhase(stats, phase, confidence))
+		if (measurePhase(stats, pdafZone_, phase, confidence))
 			LOG(IPASoftAf, Debug)
 				<< "frame " << frame << " pd " << stats->pdafSequence
 				<< " lens " << position_ << " phase " << phase
@@ -522,7 +592,8 @@ void Af::process(IPAContext &context, const uint32_t frame,
 
 		/* A reliable phase error that lasts means the subject moved */
 		float phase, confidence;
-		if (measurePhase(stats, phase, confidence) && confidence >= pdafMinConfidence_ &&
+		if (measurePhase(stats, pdafZone_, phase, confidence) &&
+		    confidence >= pdafMinConfidence_ &&
 		    std::abs(phase - pdafOffset_) > pdafRefocusError_) {
 			if (++pdafOffFrames_ >= pdafRefocusFrames_) {
 				LOG(IPASoftAf, Debug) << "Phase " << phase << " px, refocusing";
