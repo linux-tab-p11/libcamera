@@ -67,6 +67,7 @@ public:
 	void processStats(const uint32_t frame, const uint32_t statsBufferId,
 			  const ControlList &sensorControls) override;
 	void vfeStatsReady(const camss_stats_tfe &stats) override;
+	void pdafReady(const CamssPdafFrame &frame) override;
 
 	void paramsComputed(uint32_t frame, uint32_t bytesused, uint32_t vfeBytesused);
 	void parameterBufferReady(FrameBuffer *f);
@@ -112,6 +113,10 @@ private:
 	/* Last statistics of the VFE, used in place of the CPU ones */
 	std::unique_ptr<camss_stats_tfe> vfeStats_;
 	bool vfeStatsValid_ = false;
+	/* PD profiles of the last frame, in the layout of SwIspStats::pdaf */
+	std::vector<float> pdaf_;
+	uint32_t pdafSequence_ = 0;
+	unsigned int pdafTileRows_ = 0, pdafTileCols_ = 0, pdafLength_ = 0;
 	bool useVfeStats_ = true;
 	std::unique_ptr<V4L2Subdevice> proc_;
 	std::unique_ptr<V4L2Subdevice> disp_;
