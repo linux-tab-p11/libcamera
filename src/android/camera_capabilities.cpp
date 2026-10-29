@@ -707,6 +707,15 @@ int CameraCapabilities::initializeStreamConfigurations()
 			 * frame duration accordingly: see
 			 * Camera2SurfaceViewTestCase.java:getSuitableFpsRangeForDuration()
 			 */
+			/*
+			 * The full resolution mode of the rear sensor of the
+			 * Lenovo Tab P11 (used for the phase detection pixels)
+			 * runs at 29.8 FPS: within 1.5% of 30, report 30, as
+			 * the YUV streams below 30 FPS are left out.
+			 */
+			if (minFrameDuration < 1e9 / 29.5 && minFrameDuration > 1e9 / 30.5)
+				minFrameDuration = 1e9 / 30;
+
 			minFrameDuration =
 				1e9 / static_cast<unsigned int>(floor(1e9 / minFrameDuration + 0.05f));
 
