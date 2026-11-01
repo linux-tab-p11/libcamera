@@ -64,6 +64,7 @@ public:
 
 	void queuePendingRequests();
 	void cancelPendingRequests();
+	void cancelQueuedFrames();
 
 	void updateFrameDurations();
 	void applyFrameDuration(const ControlList &controls);
@@ -446,6 +447,8 @@ void PipelineHandlerCamss::stopDevice(Camera *camera)
 	data->isp_->stop();
 	data->csi_->stop();
 
+	data->cancelQueuedFrames();
+
 	freeBuffers(camera);
 }
 
@@ -467,6 +470,28 @@ void CamssCameraData::cancelPendingRequests()
 
 		pipe()->completeRequest(request);
 		pendingRequests_.pop();
+	}
+}
+
+/*
+ * Complete the requests still in the pipeline once it is stopped: their
+ * buffers came back cancelled, or the statistics they wait for will not come,
+ * and the application waits for all of them.
+ */
+void CamssCameraData::cancelQueuedFrames()
+{
+	while (CamssFrames::Info *info = frameInfos_.first()) {
+		Request *request = info->request;
+
+		for (const auto &[stream, buffer] : request->buffers()) {
+			if (!buffer->request())
+				continue;
+			buffer->_d()->cancel();
+			pipe()->completeBuffer(request, buffer);
+		}
+
+		frameInfos_.remove(info);
+		pipe()->completeRequest(request);
 	}
 }
 
@@ -743,6 +768,11 @@ void CamssCameraData::ispOutputBufferReady(FrameBuffer *buffer)
 	Request *request = info->request;
 
 	pipe()->completeBuffer(request, buffer);
+
+	/* A cancelled frame gets no statistics: stopDevice() completes it */
+	if (buffer->metadata().status == FrameMetadata::FrameCancelled)
+		return;
+
 	if (frameInfos_.tryComplete(info))
 		pipe()->completeRequest(request);
 }
