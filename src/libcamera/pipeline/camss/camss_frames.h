@@ -53,6 +53,7 @@ public:
 
 	Info *find(unsigned int id);
 	Info *find(FrameBuffer *buffer);
+	Info *first();
 
 	Signal<> bufferAvailable;
 

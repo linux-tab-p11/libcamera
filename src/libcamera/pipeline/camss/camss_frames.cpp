@@ -128,7 +128,8 @@ CamssFrames::Info *CamssFrames::find(unsigned int id)
 	if (itInfo != frameInfo_.end())
 		return &itInfo->second;
 
-	LOG(Camss, Fatal) << "Can't find tracking information for frame " << id;
+	/* Signals of a stopped camera may arrive after its frames are gone */
+	LOG(Camss, Warning) << "Can't find tracking information for frame " << id;
 
 	return nullptr;
 }
@@ -145,9 +146,14 @@ CamssFrames::Info *CamssFrames::find(FrameBuffer *buffer)
 			return &info;
 	}
 
-	LOG(Camss, Fatal) << "Can't find tracking information from buffer";
+	LOG(Camss, Warning) << "Can't find tracking information from buffer";
 
 	return nullptr;
+}
+
+CamssFrames::Info *CamssFrames::first()
+{
+	return frameInfo_.empty() ? nullptr : &frameInfo_.begin()->second;
 }
 
 } /* namespace libcamera */
