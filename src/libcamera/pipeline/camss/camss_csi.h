@@ -140,6 +140,7 @@ private:
 	int startStats();
 	void stopStats();
 	void statsBufferReady(FrameBuffer *buffer);
+	void orderBayerGrids(camss_stats_tfe &stats) const;
 	void correctTintlessStats(camss_stats_tfe &stats) const;
 	std::optional<PdafLayout> pdafLayout(const Transform &transform) const;
 	int configurePdaf(const V4L2SubdeviceFormat &sensorFormat,

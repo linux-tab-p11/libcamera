@@ -10,6 +10,7 @@
  * Copyright (C) 2019, Google Inc.
  */
 
+#include <span>
 #include <algorithm>
 #include <memory>
 #include <queue>
@@ -542,7 +543,7 @@ int PipelineHandlerCamss::queueRequestDevice(Camera *camera, Request *request)
 		std::vector<Rectangle> frame;
 		for (const Rectangle &rect : *windows)
 			frame.push_back(data->csi_->frameRect(rect));
-		request->controls().set(controls::AfWindows, Span<const Rectangle>(frame));
+		request->controls().set(controls::AfWindows, std::span<const Rectangle>(frame));
 	}
 
 	data->pendingRequests_.push(request);
