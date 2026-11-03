@@ -28,14 +28,21 @@ static constexpr float kGreyDropRatio = 0.5f;
 static constexpr unsigned int kStartupUpdates = 6;
 /* Updates (one every 4 frames) after which kept gains are estimated again */
 static constexpr unsigned int kMaxHeldUpdates = 50;
+/* Minimum mean green above the black level (8 bits) to estimate the gains */
+static constexpr float kMinGreenSignal = 4.0f;
 
 namespace ipa::soft::algorithms {
 
 int Awb::configure(IPAContext &context,
 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
 {
-	auto &gains = context.activeState.awb.gains;
-	gains = { { 1.0, 1.0, 1.0 } };
+	/*
+	 * Start from the gains of the previous session rather than from the
+	 * raw colours of the sensor, green, until the first estimate.
+	 */
+	context.activeState.awb.gains = lastGains_;
+	if (lastTemperatureK_)
+		context.activeState.awb.temperatureK = lastTemperatureK_;
 	context.activeState.awb.startupUpdates = 0;
 	context.activeState.awb.greyFraction = 0.0f;
 	context.activeState.awb.heldUpdates = 0;
@@ -102,14 +109,6 @@ void Awb::process(IPAContext &context,
 		}
 		return;
 	}
-	awb.heldUpdates = 0;
-	if (startup) {
-		awb.startupUpdates++;
-		awb.greyFraction = greyFraction;
-	} else {
-		awb.greyFraction += (greyFraction - awb.greyFraction) * 0.2f;
-	}
-
 	const bool useGrey = !startup;
 	const RGB<uint64_t> &sums = useGrey ? stats->greySum_ : stats->sum_;
 	const uint64_t nPixels = useGrey ? stats->greyCount_ : stats->sumCount_;
@@ -122,6 +121,32 @@ void Awb::process(IPAContext &context,
 	 * integer underflow.
 	 */
 	const RGB<uint64_t> sum = sums.max(offset + minValid) - offset;
+
+	/*
+	 * In the dark the sums are noise around the black level, clipped to
+	 * minValid, and give any ratio: the green alone clipped gives R and B
+	 * gains near zero, a green image. Keep the gains, and keep the startup
+	 * updates for when the light comes, not to be left with gains estimated
+	 * from black frames.
+	 */
+	const float greenMean = static_cast<float>(sum.g()) / nPixels;
+	if (greenMean < kMinGreenSignal) {
+		LOG(IPASoftAwb, Debug)
+			<< "Green " << greenMean << " above black: too dark, keeping the gains";
+		if (!startup && ++awb.heldUpdates >= kMaxHeldUpdates) {
+			awb.startupUpdates = 0;
+			awb.heldUpdates = 0;
+		}
+		return;
+	}
+
+	awb.heldUpdates = 0;
+	if (startup) {
+		awb.startupUpdates++;
+		awb.greyFraction = greyFraction;
+	} else {
+		awb.greyFraction += (greyFraction - awb.greyFraction) * 0.2f;
+	}
 
 	/*
 	 * Calculate red and blue gains for AWB.
@@ -138,9 +163,12 @@ void Awb::process(IPAContext &context,
 	context.activeState.awb.temperatureK = estimateCCT(rgbGains);
 	metadata.set(controls::ColourTemperature, context.activeState.awb.temperatureK);
 
+	lastGains_ = gains;
+	lastTemperatureK_ = context.activeState.awb.temperatureK;
+
 	LOG(IPASoftAwb, Debug)
 		<< (useGrey ? "near grey" : "all") << " blocks (" << greyFraction
-		<< " grey), gain R/B: "
+		<< " grey, green " << greenMean << "), gain R/B: "
 		<< gains << "; temperature: "
 		<< context.activeState.awb.temperatureK;
 }

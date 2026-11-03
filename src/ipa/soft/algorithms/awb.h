@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "libcamera/internal/vector.h"
+
 #include "algorithm.h"
 
 namespace libcamera {
@@ -29,6 +31,11 @@ public:
 		     IPAFrameContext &frameContext,
 		     const SwIspStats *stats,
 		     ControlList &metadata) override;
+
+private:
+	/* Last estimated gains, to start the next session from */
+	RGB<float> lastGains_{ { 1.0f, 1.0f, 1.0f } };
+	unsigned int lastTemperatureK_ = 0;
 };
 
 } /* namespace ipa::soft::algorithms */
