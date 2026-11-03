@@ -28,19 +28,36 @@ static constexpr float kGreyDropRatio = 0.5f;
 static constexpr unsigned int kStartupUpdates = 6;
 /* Updates (one every 4 frames) after which kept gains are estimated again */
 static constexpr unsigned int kMaxHeldUpdates = 50;
-/* Minimum mean green above the black level (8 bits) to estimate the gains */
-static constexpr float kMinGreenSignal = 4.0f;
+/* Mean green above the black level (8 bits) below which the estimates are noise */
+static constexpr float kMinGreenSignal = 2.0f;
+/* Mean green above the black level from which the startup updates count */
+static constexpr float kStartupGreenSignal = 4.0f;
 
 namespace ipa::soft::algorithms {
+
+int Awb::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
+{
+	/*
+	 * Typical gains of the sensor under indoor light: the raw colours of
+	 * the sensor (gains of 1) are green.
+	 */
+	defaultGains_ = { {
+		tuningData["defaultGainR"].get<float>(1.0f),
+		1.0f,
+		tuningData["defaultGainB"].get<float>(1.0f),
+	} };
+
+	return 0;
+}
 
 int Awb::configure(IPAContext &context,
 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
 {
 	/*
-	 * Start from the gains of the previous session rather than from the
-	 * raw colours of the sensor, green, until the first estimate.
+	 * Start from the gains of the previous session, or from the ones of the
+	 * tuning file, rather than from the raw colours of the sensor.
 	 */
-	context.activeState.awb.gains = lastGains_;
+	context.activeState.awb.gains = lastGains_.value_or(defaultGains_);
 	if (lastTemperatureK_)
 		context.activeState.awb.temperatureK = lastTemperatureK_;
 	context.activeState.awb.startupUpdates = 0;
@@ -125,9 +142,12 @@ void Awb::process(IPAContext &context,
 	/*
 	 * In the dark the sums are noise around the black level, clipped to
 	 * minValid, and give any ratio: the green alone clipped gives R and B
-	 * gains near zero, a green image. Keep the gains, and keep the startup
-	 * updates for when the light comes, not to be left with gains estimated
-	 * from black frames.
+	 * gains near zero, a green image. Keep the gains on frames so dark that
+	 * the estimates are noise. On dim ones (a dark room, the exposure still
+	 * rising) follow the estimate, but keep the startup updates for when
+	 * the signal is good: spent on those frames, they leave gains that
+	 * nothing near grey can correct until the restart after
+	 * kMaxHeldUpdates.
 	 */
 	const float greenMean = static_cast<float>(sum.g()) / nPixels;
 	if (greenMean < kMinGreenSignal) {
@@ -142,7 +162,8 @@ void Awb::process(IPAContext &context,
 
 	awb.heldUpdates = 0;
 	if (startup) {
-		awb.startupUpdates++;
+		if (greenMean >= kStartupGreenSignal)
+			awb.startupUpdates++;
 		awb.greyFraction = greyFraction;
 	} else {
 		awb.greyFraction += (greyFraction - awb.greyFraction) * 0.2f;

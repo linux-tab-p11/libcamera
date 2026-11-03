@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "libcamera/internal/vector.h"
 
 #include "algorithm.h"
@@ -21,6 +23,7 @@ public:
 	Awb() = default;
 	~Awb() = default;
 
+	int init(IPAContext &context, const ValueNode &tuningData) override;
 	int configure(IPAContext &context, const IPAConfigInfo &configInfo) override;
 	void prepare(IPAContext &context,
 		     const uint32_t frame,
@@ -33,8 +36,10 @@ public:
 		     ControlList &metadata) override;
 
 private:
+	/* Gains of the tuning file, until the first estimate */
+	RGB<float> defaultGains_{ { 1.0f, 1.0f, 1.0f } };
 	/* Last estimated gains, to start the next session from */
-	RGB<float> lastGains_{ { 1.0f, 1.0f, 1.0f } };
+	std::optional<RGB<float>> lastGains_;
 	unsigned int lastTemperatureK_ = 0;
 };
 
