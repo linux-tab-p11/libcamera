@@ -7,6 +7,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <stdio.h>
+
+#include <libcamera/base/utils.h>
 
 #include <libcamera/base/log.h>
 
@@ -74,7 +78,7 @@ LOG_DEFINE_CATEGORY(IPASoftTintless)
  * Where the tables already get a channel right, set its strength to 0.
  */
 
-int Tintless::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
+int Tintless::init(IPAContext &context, const ValueNode &tuningData)
 {
 	const float strength = tuningData["strength"].get<float>(1.0f);
 	strength_[0] = tuningData["strength-r"].get<float>(strength);
@@ -92,6 +96,17 @@ int Tintless::init([[maybe_unused]] IPAContext &context, const ValueNode &tuning
 	radialPrior_ = tuningData["radial-prior"].get<float>(radialPrior_);
 	linearPrior_ = tuningData["linear-prior"].get<float>(linearPrior_);
 
+	/*
+	 * The average of the scenes takes minutes of use to build: keep it in
+	 * a file per sensor, when a directory is given for it.
+	 */
+	const char *dir = utils::secure_getenv("LIBCAMERA_IPA_STATE_DIR");
+	if (dir && *dir && !context.sensorInfo.model.empty()) {
+		stateFile_ = std::string(dir) + "/tintless-" +
+			     context.sensorInfo.model + ".state";
+		loadState();
+	}
+
 	return 0;
 }
 
@@ -107,12 +122,18 @@ int Tintless::configure(IPAContext &context,
 	}
 
 	/* The residual shading depends on the unit and the light: keep it */
-	if (!learnt_) {
+	if (!learnt_ && !restored_) {
 		for (Channel &ch : channels_)
 			ch = {};
 		scenes_ = 0.0;
 		for (auto &g : gains_)
 			g.fill(1.0f);
+	}
+
+	/* The gains follow the geometry of the frame */
+	if (!learnt_ && restored_) {
+		solveModel(false);
+		updateGains();
 	}
 
 	frames_ = 0;
@@ -182,6 +203,120 @@ void Tintless::updateGains()
 				gains_[c][y * W + x] = std::exp(t);
 			}
 		}
+	}
+}
+
+/*
+ * Solve the model from the average of the scenes, with or without the
+ * current one
+ */
+void Tintless::solveModel(bool current)
+{
+	const double count = scenes_ + (current ? 1.0 : 0.0);
+	if (count <= 0.0)
+		return;
+
+	const double n = count * kPairs / (sceneNoise_ * sceneNoise_);
+	for (Channel &ch : channels_) {
+		Matrix m;
+		Vector v;
+		for (unsigned int k = 0; k < kTerms; k++) {
+			for (unsigned int l = 0; l < kTerms; l++)
+				m[k][l] = (ch.sa[k][l] * scenes_ +
+					   (current ? ch.a[k][l] : 0.0)) / count * n;
+			v[k] = (ch.sb[k] * scenes_ +
+				(current ? ch.b[k] : 0.0)) / count * n;
+			const double prior = k < 2 ? linearPrior_ : radialPrior_;
+			m[k][k] += 1.0 / (prior * prior);
+		}
+
+		Vector x;
+		if (solve(m, v, x))
+			ch.coeffs = x;
+	}
+}
+
+void Tintless::loadState()
+{
+	std::ifstream in(stateFile_);
+	if (!in)
+		return;
+
+	std::string magic;
+	unsigned int version = 0, terms = 0;
+	double scenes = 0.0;
+	in >> magic >> version >> terms >> scenes;
+	if (!in || magic != "tintless" || version != 1 || terms != kTerms ||
+	    !(scenes >= 1.0) || scenes > maxScenes_) {
+		LOG(IPASoftTintless, Warning)
+			<< "Ignoring the state in " << stateFile_;
+		return;
+	}
+
+	std::array<Channel, 2> channels{};
+	for (Channel &ch : channels) {
+		for (Vector &row : ch.sa)
+			for (double &value : row)
+				in >> value;
+		for (double &value : ch.sb)
+			in >> value;
+	}
+
+	bool finite = !in.fail();
+	for (const Channel &ch : channels) {
+		for (const Vector &row : ch.sa)
+			for (double value : row)
+				finite = finite && std::isfinite(value);
+		for (double value : ch.sb)
+			finite = finite && std::isfinite(value);
+	}
+	if (!finite) {
+		LOG(IPASoftTintless, Warning)
+			<< "Ignoring the state in " << stateFile_;
+		return;
+	}
+
+	channels_ = channels;
+	scenes_ = scenes;
+	restored_ = true;
+
+	LOG(IPASoftTintless, Info)
+		<< "Average of " << scenes_ << " scenes from " << stateFile_;
+}
+
+void Tintless::saveState()
+{
+	if (stateFile_.empty())
+		return;
+
+	const std::string tmp = stateFile_ + ".tmp";
+	{
+		std::ofstream out(tmp, std::ios::trunc);
+		out.precision(17);
+		out << "tintless 1 " << kTerms << " " << scenes_ << "\n";
+		for (const Channel &ch : channels_) {
+			for (const Vector &row : ch.sa) {
+				for (double value : row)
+					out << value << " ";
+				out << "\n";
+			}
+			for (double value : ch.sb)
+				out << value << " ";
+			out << "\n";
+		}
+		out.flush();
+		if (!out) {
+			LOG(IPASoftTintless, Warning)
+				<< "Failed to write " << tmp;
+			stateFile_.clear();
+			return;
+		}
+	}
+
+	if (rename(tmp.c_str(), stateFile_.c_str())) {
+		LOG(IPASoftTintless, Warning)
+			<< "Failed to rename " << tmp;
+		stateFile_.clear();
 	}
 }
 
@@ -321,6 +456,13 @@ void Tintless::process(IPAContext &context,
 				}
 			}
 			scenes_ = std::min(scenes_ + 1.0, static_cast<double>(maxScenes_));
+
+			/* Scenes change fast while the camera moves */
+			const auto now = std::chrono::steady_clock::now();
+			if (now - lastSave_ >= std::chrono::seconds(10)) {
+				lastSave_ = now;
+				saveState();
+			}
 		}
 		refLg_ = lg;
 		refOk_ = ok;
@@ -345,25 +487,7 @@ void Tintless::process(IPAContext &context,
 	 * scene alone moves the terms little, what the scenes have in common
 	 * stays.
 	 */
-	const double count = scenes_ + 1.0;
-	const double n = count * kPairs / (sceneNoise_ * sceneNoise_);
-	for (unsigned int c = 0; c < 2; c++) {
-		Channel &ch = channels_[c];
-		Matrix m;
-		Vector v;
-		for (unsigned int k = 0; k < kTerms; k++) {
-			for (unsigned int l = 0; l < kTerms; l++)
-				m[k][l] = (ch.sa[k][l] * scenes_ + ch.a[k][l]) / count * n;
-			v[k] = (ch.sb[k] * scenes_ + ch.b[k]) / count * n;
-			const double prior = k < 2 ? linearPrior_ : radialPrior_;
-			m[k][k] += 1.0 / (prior * prior);
-		}
-
-		Vector x;
-		if (solve(m, v, x))
-			ch.coeffs = x;
-	}
-
+	solveModel(true);
 	updateGains();
 
 	constexpr unsigned int W = DebayerParams::kTintlessGridWidth;
@@ -384,8 +508,8 @@ void Tintless::prepare([[maybe_unused]] IPAContext &context,
 		       [[maybe_unused]] IPAFrameContext &frameContext,
 		       DebayerParams *params)
 {
-	params->tintlessEnabled = learnt_;
-	if (!learnt_)
+	params->tintlessEnabled = learnt_ || restored_;
+	if (!params->tintlessEnabled)
 		return;
 
 	for (unsigned int c = 0; c < 2; c++)

@@ -6,6 +6,8 @@
 #pragma once
 
 #include <array>
+#include <chrono>
+#include <string>
 
 #include "libcamera/internal/software_isp/debayer_params.h"
 
@@ -51,7 +53,10 @@ private:
 
 	Vector basis(float fx, float fy) const;
 	static bool solve(Matrix m, Vector v, Vector &x);
+	void solveModel(bool current);
 	void updateGains();
+	void loadState();
+	void saveState();
 
 	/* Tuning */
 	std::array<float, 2> strength_ = { 1.0f, 1.0f };	/* R, B */
@@ -73,6 +78,9 @@ private:
 
 	std::array<Channel, 2> channels_;	/* R, B */
 	bool learnt_ = false;
+	bool restored_ = false;		/* average of the scenes read from the file */
+	std::string stateFile_;
+	std::chrono::steady_clock::time_point lastSave_;
 	double scenes_ = 0.0;		/* scenes in the average */
 	unsigned int sinceScene_ = 0;	/* statistics since the last new scene */
 	std::array<float, SwIspStats::kTintlessRegions> refLg_;
