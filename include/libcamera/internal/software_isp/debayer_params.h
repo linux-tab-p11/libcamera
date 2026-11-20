@@ -182,6 +182,7 @@ struct DebayerParams {
 		uint8_t flags;
 		std::array<uint8_t, 4> rgb2y;
 		std::array<uint16_t, 2> ipCfg;
+		uint16_t dcMinStep;
 		std::array<uint32_t, kLtmLutSize> lut;
 	};
 	bool ltmEnabled = false;

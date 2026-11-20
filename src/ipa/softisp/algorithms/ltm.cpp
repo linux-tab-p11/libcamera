@@ -26,8 +26,15 @@ LOG_DEFINE_CATEGORY(IPASoftIspLtm)
  * settings, in the units of the hardware, for ranges of the lux index of the
  * Qualcomm camera stack; the lux index is estimated from the exposure.
  *
+ * The grid holds nine increasing luminance levels per node. Over nearly
+ * flat areas they bunch together and the hardware turns small gradients into
+ * visible steps: dc_min_step, in levels of 10 bits, sets the minimum
+ * difference between them, for the driver to spread them (0 leaves them as
+ * collected).
+ *
  * \code{.yaml}
  * - Ltm:
+ *     dc_min_step: 64
  *     regions:
  *       - lux: [ 1, 160 ]
  *         flags: 3
@@ -56,6 +63,8 @@ constexpr float kHysteresis = 10.0f;
 
 int Ltm::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 {
+	const uint16_t dcMinStep = tuningData["dc_min_step"].get<uint16_t>(0);
+
 	for (const auto &node : tuningData["regions"].asList()) {
 		Region region;
 		DebayerParams::Ltm &v = region.values;
@@ -80,6 +89,7 @@ int Ltm::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 		v.flags = node["flags"].get<uint32_t>(0);
 		std::copy(rgb2y.begin(), rgb2y.end(), v.rgb2y.begin());
 		std::copy(ip.begin(), ip.end(), v.ipCfg.begin());
+		v.dcMinStep = dcMinStep;
 		std::copy(lut.begin(), lut.end(), v.lut.begin());
 		regions_.push_back(std::move(region));
 	}

@@ -869,6 +869,7 @@ void CamssIspOpe::paramsComputed(uint32_t frame)
 		ltm->flags = v.flags;
 		std::copy(v.rgb2y.begin(), v.rgb2y.end(), ltm->rgb2y);
 		std::copy(v.ipCfg.begin(), v.ipCfg.end(), ltm->ip_cfg);
+		ltm->dc_min_step = v.dcMinStep;
 		std::copy(v.lut.begin(), v.lut.end(), ltm->lut);
 	}
 
