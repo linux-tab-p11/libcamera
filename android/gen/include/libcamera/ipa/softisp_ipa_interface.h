@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm interface for soft
+ * Image Processing Algorithm interface for softisp
  *
  * This file is auto-generated. Do not edit.
  */
@@ -29,12 +29,12 @@ namespace libcamera {
 
 namespace ipa {
 
-namespace soft {
+namespace softisp {
 
 
 
 
-enum class _SoftCmd {
+enum class _SoftIspCmd {
 	Exit = 0,
 	Init = 1,
 	Start = 2,
@@ -45,7 +45,7 @@ enum class _SoftCmd {
 	ProcessStats = 7,
 };
 
-enum class _SoftEventCmd {
+enum class _SoftIspEventCmd {
 	SetSensorControls = 1,
 	ParamsComputed = 2,
 	SetLensControls = 3,
@@ -96,14 +96,16 @@ public:
 		const IPACameraSensorInfo &sensorInfo,
 		const ControlInfoMap &sensorControls,
 		ControlInfoMap *ipaControls,
-		bool *ccmEnabled) = 0;
+		bool *ccmEnabled,
+		bool *lscEnabled) = 0;
 
 	virtual int32_t start() = 0;
 
 	virtual void stop() = 0;
 
 	virtual int32_t configure(
-		const IPAConfigInfo &configInfo) = 0;
+		const IPAConfigInfo &configInfo,
+		ControlInfoMap *ipaControls) = 0;
 
 	virtual void queueRequest(
 		const uint32_t frame,
@@ -126,7 +128,7 @@ public:
 	Signal<uint32_t, const ControlList &> metadataReady;
 };
 
-} /* namespace soft */
+} /* namespace softisp */
 
 } /* namespace ipa */
 

@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm proxy for soft
+ * Image Processing Algorithm proxy for softisp
  *
  * This file is auto-generated. Do not edit.
  */
@@ -15,7 +15,7 @@
 
 #include <libcamera/ipa/ipa_module_info.h>
 #include <libcamera/ipa/softisp_ipa_interface.h>
-#include <libcamera/ipa/soft_ipa_serializer.h>
+#include <libcamera/ipa/softisp_ipa_serializer.h>
 
 #include <libcamera/base/log.h>
 #include <libcamera/base/thread.h>
@@ -35,14 +35,14 @@ LOG_DECLARE_CATEGORY(IPAProxy)
 
 namespace ipa {
 
-namespace soft {
+namespace softisp {
 
 
-IPAProxySoftThreaded::IPAProxySoftThreaded(IPAModule *ipam, const CameraManager &cm)
+IPAProxySoftIspThreaded::IPAProxySoftIspThreaded(IPAModule *ipam, const CameraManager &cm)
 	: IPAProxySoftIsp(ipam, cm), thread_("IPAProxySoftIsp")
 {
 	LOG(IPAProxy, Debug)
-		<< "initializing soft proxy in thread: loading IPA from "
+		<< "initializing softisp proxy in thread: loading IPA from "
 		<< ipam->path();
 
 	if (!ipam->load())
@@ -59,34 +59,35 @@ IPAProxySoftThreaded::IPAProxySoftThreaded(IPAModule *ipam, const CameraManager 
 	proxy_.setIPA(ipa_.get());
 
 
-	ipa_->setSensorControls.connect(this, &IPAProxySoftThreaded::setSensorControlsHandler);
-	ipa_->paramsComputed.connect(this, &IPAProxySoftThreaded::paramsComputedHandler);
-	ipa_->setLensControls.connect(this, &IPAProxySoftThreaded::setLensControlsHandler);
-	ipa_->metadataReady.connect(this, &IPAProxySoftThreaded::metadataReadyHandler);
+	ipa_->setSensorControls.connect(this, &IPAProxySoftIspThreaded::setSensorControlsHandler);
+	ipa_->paramsComputed.connect(this, &IPAProxySoftIspThreaded::paramsComputedHandler);
+	ipa_->setLensControls.connect(this, &IPAProxySoftIspThreaded::setLensControlsHandler);
+	ipa_->metadataReady.connect(this, &IPAProxySoftIspThreaded::metadataReadyHandler);
 
 	valid_ = true;
 }
 
-IPAProxySoftThreaded::~IPAProxySoftThreaded() = default;
+IPAProxySoftIspThreaded::~IPAProxySoftIspThreaded() = default;
 
 
-int32_t IPAProxySoftThreaded::init(
+int32_t IPAProxySoftIspThreaded::init(
 	const IPASettings &settings,
 	const SharedFD &fdStats,
 	const SharedFD &fdParams,
 	const IPACameraSensorInfo &sensorInfo,
 	const ControlInfoMap &sensorControls,
 	ControlInfoMap *ipaControls,
-	bool *ccmEnabled)
+	bool *ccmEnabled,
+	bool *lscEnabled)
 {
-	int32_t _ret = ipa_->init(settings, fdStats, fdParams, sensorInfo, sensorControls, ipaControls, ccmEnabled);
+	int32_t _ret = ipa_->init(settings, fdStats, fdParams, sensorInfo, sensorControls, ipaControls, ccmEnabled, lscEnabled);
 
 	proxy_.moveToThread(&thread_);
 
 	return _ret;
 }
 
-int32_t IPAProxySoftThreaded::start()
+int32_t IPAProxySoftIspThreaded::start()
 {
 	state_ = ProxyRunning;
 	thread_.start();
@@ -94,7 +95,7 @@ int32_t IPAProxySoftThreaded::start()
 	return proxy_.invokeMethod(&ThreadProxy::start, ConnectionTypeBlocking);
 }
 
-void IPAProxySoftThreaded::stop()
+void IPAProxySoftIspThreaded::stop()
 {
 	ASSERT(state_ != ProxyStopping);
 	if (state_ != ProxyRunning)
@@ -112,14 +113,15 @@ void IPAProxySoftThreaded::stop()
 	state_ = ProxyStopped;
 }
 
-int32_t IPAProxySoftThreaded::configure(
-	const IPAConfigInfo &configInfo)
+int32_t IPAProxySoftIspThreaded::configure(
+	const IPAConfigInfo &configInfo,
+	ControlInfoMap *ipaControls)
 {
-	return ipa_->configure(configInfo);
+	return ipa_->configure(configInfo, ipaControls);
 
 }
 
-void IPAProxySoftThreaded::queueRequest(
+void IPAProxySoftIspThreaded::queueRequest(
 	const uint32_t frame,
 	const ControlList &sensorControls)
 {
@@ -127,14 +129,14 @@ void IPAProxySoftThreaded::queueRequest(
 	proxy_.invokeMethod(&ThreadProxy::queueRequest, ConnectionTypeQueued, frame, sensorControls);
 }
 
-void IPAProxySoftThreaded::computeParams(
+void IPAProxySoftIspThreaded::computeParams(
 	const uint32_t frame)
 {
 	ASSERT(state_ == ProxyRunning);
 	proxy_.invokeMethod(&ThreadProxy::computeParams, ConnectionTypeQueued, frame);
 }
 
-void IPAProxySoftThreaded::processStats(
+void IPAProxySoftIspThreaded::processStats(
 	const uint32_t frame,
 	const uint32_t bufferId,
 	const ControlList &sensorControls)
@@ -145,28 +147,28 @@ void IPAProxySoftThreaded::processStats(
 
 
 
-void IPAProxySoftThreaded::setSensorControlsHandler(
+void IPAProxySoftIspThreaded::setSensorControlsHandler(
 	const ControlList &sensorControls)
 {
 	ASSERT(state_ != ProxyStopped);
 	setSensorControls.emit(sensorControls);
 }
 
-void IPAProxySoftThreaded::paramsComputedHandler(
+void IPAProxySoftIspThreaded::paramsComputedHandler(
 	const uint32_t frame)
 {
 	ASSERT(state_ != ProxyStopped);
 	paramsComputed.emit(frame);
 }
 
-void IPAProxySoftThreaded::setLensControlsHandler(
+void IPAProxySoftIspThreaded::setLensControlsHandler(
 	const ControlList &lensControls)
 {
 	ASSERT(state_ != ProxyStopped);
 	setLensControls.emit(lensControls);
 }
 
-void IPAProxySoftThreaded::metadataReadyHandler(
+void IPAProxySoftIspThreaded::metadataReadyHandler(
 	const uint32_t frame,
 	const ControlList &metadata)
 {
@@ -177,15 +179,15 @@ void IPAProxySoftThreaded::metadataReadyHandler(
 
 /* ========================================================================== */
 
-IPAProxySoftIsolated::IPAProxySoftIsolated(IPAModule *ipam, const CameraManager &cm)
+IPAProxySoftIspIsolated::IPAProxySoftIspIsolated(IPAModule *ipam, const CameraManager &cm)
 	: IPAProxySoftIsp(ipam, cm),
 	  controlSerializer_(ControlSerializer::Role::Proxy), seq_(0)
 {
 	LOG(IPAProxy, Debug)
-		<< "initializing soft proxy in isolation: loading IPA from "
+		<< "initializing softisp proxy in isolation: loading IPA from "
 		<< ipam->path();
 
-	const std::string proxyWorkerPath = resolvePath("soft_ipa_proxy");
+	const std::string proxyWorkerPath = resolvePath("softisp_ipa_proxy");
 	if (proxyWorkerPath.empty()) {
 		LOG(IPAProxy, Error) << "Failed to get proxy worker path";
 		return;
@@ -198,33 +200,34 @@ IPAProxySoftIsolated::IPAProxySoftIsolated(IPAModule *ipam, const CameraManager 
 		return;
 	}
 
-	ipc->recv.connect(this, &IPAProxySoftIsolated::recvMessage);
+	ipc->recv.connect(this, &IPAProxySoftIspIsolated::recvMessage);
 
 	ipc_ = std::move(ipc);
 	valid_ = true;
 }
 
-IPAProxySoftIsolated::~IPAProxySoftIsolated()
+IPAProxySoftIspIsolated::~IPAProxySoftIspIsolated()
 {
 	if (ipc_) {
 		IPCMessage::Header header =
-			{ static_cast<uint32_t>(_SoftCmd::Exit), seq_++ };
+			{ static_cast<uint32_t>(_SoftIspCmd::Exit), seq_++ };
 		IPCMessage msg(header);
 		ipc_->sendAsync(msg);
 	}
 }
 
 
-int32_t IPAProxySoftIsolated::init(
+int32_t IPAProxySoftIspIsolated::init(
 	const IPASettings &settings,
 	const SharedFD &fdStats,
 	const SharedFD &fdParams,
 	const IPACameraSensorInfo &sensorInfo,
 	const ControlInfoMap &sensorControls,
 	ControlInfoMap *ipaControls,
-	bool *ccmEnabled)
+	bool *ccmEnabled,
+	bool *lscEnabled)
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::Init), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::Init), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 	IPCMessage _ipcOutputBuf;
 
@@ -273,9 +276,11 @@ int32_t IPAProxySoftIsolated::init(
 
 	[[maybe_unused]] const size_t ipaControlsBufSize = readPOD<uint32_t>(_ipcOutputBuf.data(), 4);
 	[[maybe_unused]] const size_t ccmEnabledBufSize = readPOD<uint32_t>(_ipcOutputBuf.data(), 8);
+	[[maybe_unused]] const size_t lscEnabledBufSize = readPOD<uint32_t>(_ipcOutputBuf.data(), 12);
 
-	const size_t ipaControlsStart = 12;
+	const size_t ipaControlsStart = 16;
 	const size_t ccmEnabledStart = ipaControlsStart + ipaControlsBufSize;
+	const size_t lscEnabledStart = ccmEnabledStart + ccmEnabledBufSize;
 
 
 	if (ipaControls) {
@@ -290,6 +295,13 @@ int32_t IPAProxySoftIsolated::init(
                 *ccmEnabled =
                 IPADataSerializer<bool>::deserialize(
                 	_ipcOutputBuf.data().cbegin() + ccmEnabledStart,
+                	_ipcOutputBuf.data().cbegin() + ccmEnabledStart + ccmEnabledBufSize);
+	}
+
+	if (lscEnabled) {
+                *lscEnabled =
+                IPADataSerializer<bool>::deserialize(
+                	_ipcOutputBuf.data().cbegin() + lscEnabledStart,
                 	_ipcOutputBuf.data().cend());
 	}
 
@@ -299,9 +311,9 @@ int32_t IPAProxySoftIsolated::init(
 }
 
 
-int32_t IPAProxySoftIsolated::start()
+int32_t IPAProxySoftIspIsolated::start()
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::Start), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::Start), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 	IPCMessage _ipcOutputBuf;
 
@@ -326,9 +338,9 @@ int32_t IPAProxySoftIsolated::start()
 }
 
 
-void IPAProxySoftIsolated::stop()
+void IPAProxySoftIspIsolated::stop()
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::Stop), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::Stop), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 
 
@@ -342,11 +354,12 @@ void IPAProxySoftIsolated::stop()
 }
 
 
-int32_t IPAProxySoftIsolated::configure(
-	const IPAConfigInfo &configInfo)
+int32_t IPAProxySoftIspIsolated::configure(
+	const IPAConfigInfo &configInfo,
+	ControlInfoMap *ipaControls)
 {
 	controlSerializer_.reset();
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::Configure), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::Configure), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 	IPCMessage _ipcOutputBuf;
 
@@ -367,7 +380,16 @@ int32_t IPAProxySoftIsolated::configure(
 
 
 
+	const size_t ipaControlsStart = 4;
 
+
+	if (ipaControls) {
+                *ipaControls =
+                IPADataSerializer<libcamera::ControlInfoMap>::deserialize(
+                	_ipcOutputBuf.data().cbegin() + ipaControlsStart,
+                	_ipcOutputBuf.data().cend(),
+                	&controlSerializer_);
+	}
 
 
 	return _retValue;
@@ -375,11 +397,11 @@ int32_t IPAProxySoftIsolated::configure(
 }
 
 
-void IPAProxySoftIsolated::queueRequest(
+void IPAProxySoftIspIsolated::queueRequest(
 	const uint32_t frame,
 	const ControlList &sensorControls)
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::QueueRequest), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::QueueRequest), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 
 
@@ -403,10 +425,10 @@ void IPAProxySoftIsolated::queueRequest(
 }
 
 
-void IPAProxySoftIsolated::computeParams(
+void IPAProxySoftIspIsolated::computeParams(
 	const uint32_t frame)
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::ComputeParams), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::ComputeParams), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 
 
@@ -424,12 +446,12 @@ void IPAProxySoftIsolated::computeParams(
 }
 
 
-void IPAProxySoftIsolated::processStats(
+void IPAProxySoftIspIsolated::processStats(
 	const uint32_t frame,
 	const uint32_t bufferId,
 	const ControlList &sensorControls)
 {
-	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftCmd::ProcessStats), seq_++ };
+	IPCMessage::Header _header = { static_cast<uint32_t>(_SoftIspCmd::ProcessStats), seq_++ };
 	IPCMessage _ipcInputBuf(_header);
 
 
@@ -459,25 +481,25 @@ void IPAProxySoftIsolated::processStats(
 
 
 
-void IPAProxySoftIsolated::recvMessage(const IPCMessage &data)
+void IPAProxySoftIspIsolated::recvMessage(const IPCMessage &data)
 {
 	size_t dataSize = data.data().size();
-	_SoftEventCmd _cmd = static_cast<_SoftEventCmd>(data.header().cmd);
+	_SoftIspEventCmd _cmd = static_cast<_SoftIspEventCmd>(data.header().cmd);
 
 	switch (_cmd) {
-	case _SoftEventCmd::SetSensorControls: {
+	case _SoftIspEventCmd::SetSensorControls: {
 		setSensorControlsHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
-	case _SoftEventCmd::ParamsComputed: {
+	case _SoftIspEventCmd::ParamsComputed: {
 		paramsComputedHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
-	case _SoftEventCmd::SetLensControls: {
+	case _SoftIspEventCmd::SetLensControls: {
 		setLensControlsHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
-	case _SoftEventCmd::MetadataReady: {
+	case _SoftIspEventCmd::MetadataReady: {
 		metadataReadyHandler(data.data().cbegin(), dataSize, data.fds());
 		break;
 	}
@@ -487,7 +509,7 @@ void IPAProxySoftIsolated::recvMessage(const IPCMessage &data)
 }
 
 
-void IPAProxySoftIsolated::setSensorControlsHandler(
+void IPAProxySoftIspIsolated::setSensorControlsHandler(
 	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
 	[[maybe_unused]] size_t dataSize,
 	[[maybe_unused]] const std::vector<SharedFD> &fds)
@@ -506,7 +528,7 @@ void IPAProxySoftIsolated::setSensorControlsHandler(
 	setSensorControls.emit(sensorControls);
 }
 
-void IPAProxySoftIsolated::paramsComputedHandler(
+void IPAProxySoftIspIsolated::paramsComputedHandler(
 	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
 	[[maybe_unused]] size_t dataSize,
 	[[maybe_unused]] const std::vector<SharedFD> &fds)
@@ -524,7 +546,7 @@ void IPAProxySoftIsolated::paramsComputedHandler(
 	paramsComputed.emit(frame);
 }
 
-void IPAProxySoftIsolated::setLensControlsHandler(
+void IPAProxySoftIspIsolated::setLensControlsHandler(
 	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
 	[[maybe_unused]] size_t dataSize,
 	[[maybe_unused]] const std::vector<SharedFD> &fds)
@@ -543,7 +565,7 @@ void IPAProxySoftIsolated::setLensControlsHandler(
 	setLensControls.emit(lensControls);
 }
 
-void IPAProxySoftIsolated::metadataReadyHandler(
+void IPAProxySoftIspIsolated::metadataReadyHandler(
 	[[maybe_unused]] std::vector<uint8_t>::const_iterator data,
 	[[maybe_unused]] size_t dataSize,
 	[[maybe_unused]] const std::vector<SharedFD> &fds)
@@ -571,7 +593,7 @@ void IPAProxySoftIsolated::metadataReadyHandler(
 }
 
 
-} /* namespace soft */
+} /* namespace softisp */
 
 } /* namespace ipa */
 

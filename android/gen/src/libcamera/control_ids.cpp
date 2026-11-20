@@ -56,7 +56,7 @@ namespace controls {
  *
  * The AEGC algorithm converges once stable values are computed for
  * all of the controls set to be computed in Auto mode. Once the
- * algorithm converges the state is moved to AeStateConverged.
+ * algorithm converges the state is moved to AeState.Converged.
  *
  * \var AeStateConverged
  * \brief The AEGC algorithm has converged.
@@ -67,7 +67,7 @@ namespace controls {
  *
  * If the measurements move too far away from the convergence point
  * then the AEGC algorithm might start adjusting again, in which case
- * the state is moved to AeStateSearching.
+ * the state is moved to AeState.Searching.
  */
 
 /**
@@ -98,7 +98,7 @@ namespace controls {
  *
  * When both the exposure time and analogue gain values are configured to
  * be in Manual mode, the AEGC algorithm is quiescent and does not actively
- * compute any value and the AeState control will report AeStateIdle.
+ * compute any value and the AeState control will report AeState.Idle.
  *
  * When at least the exposure time or analogue gain are configured to be
  * computed by the AEGC algorithm, the AeState control will report if the
@@ -113,16 +113,16 @@ namespace controls {
  * \enum AeMeteringModeEnum
  * \brief Supported AeMeteringMode values
  *
- * \var MeteringCentreWeighted
+ * \var AeMeteringModeCentreWeighted
  * \brief Centre-weighted metering mode.
  *
- * \var MeteringSpot
+ * \var AeMeteringModeSpot
  * \brief Spot metering mode.
  *
- * \var MeteringMatrix
+ * \var AeMeteringModeMatrix
  * \brief Matrix metering mode.
  *
- * \var MeteringCustom
+ * \var AeMeteringModeCustom
  * \brief Custom metering mode.
  */
 
@@ -149,7 +149,7 @@ namespace controls {
  * \enum AeConstraintModeEnum
  * \brief Supported AeConstraintMode values
  *
- * \var ConstraintNormal
+ * \var AeConstraintModeNormal
  * \brief Default constraint mode.
  *
  * This mode aims to balance the exposure of different parts of the
@@ -157,21 +157,21 @@ namespace controls {
  * in the image may appear over-exposed and lowlights may appear
  * under-exposed.
  *
- * \var ConstraintHighlight
+ * \var AeConstraintModeHighlight
  * \brief Highlight constraint mode.
  *
  * This mode adjusts the exposure levels in order to try and avoid
  * over-exposing the brightest parts (highlights) of an image.
  * Other non-highlight parts of the image may appear under-exposed.
  *
- * \var ConstraintShadows
+ * \var AeConstraintModeShadows
  * \brief Shadows constraint mode.
  *
  * This mode adjusts the exposure levels in order to try and avoid
  * under-exposing the dark parts (shadows) of an image. Other normally
  * exposed parts of the image may appear over-exposed.
  *
- * \var ConstraintCustom
+ * \var AeConstraintModeCustom
  * \brief Custom constraint mode.
  */
 
@@ -198,16 +198,16 @@ namespace controls {
  * \enum AeExposureModeEnum
  * \brief Supported AeExposureMode values
  *
- * \var ExposureNormal
+ * \var AeExposureModeNormal
  * \brief Default exposure mode.
  *
- * \var ExposureShort
+ * \var AeExposureModeShort
  * \brief Exposure mode allowing only short exposure times.
  *
- * \var ExposureLong
+ * \var AeExposureModeLong
  * \brief Exposure mode allowing long exposure times.
  *
- * \var ExposureCustom
+ * \var AeExposureModeCustom
  * \brief Custom exposure mode.
  */
 
@@ -282,17 +282,19 @@ namespace controls {
  * If ExposureTime is set while this mode is active, it will be
  * ignored, and its value will not be retained.
  *
- * When transitioning from Manual to Auto mode, the AEGC should start
- * its adjustments based on the last set manual ExposureTime value.
+ * When transitioning from ExposureTimeMode.Manual to ExposureTimeMode.Auto,
+ * the AEGC should start its adjustments based on the last set manual
+ * ExposureTime value.
  *
  * \var ExposureTimeModeManual
  * \brief The exposure time will not be updated by the AE algorithm.
  *
- * When transitioning from Auto to Manual mode, the last computed
- * exposure value is used until a new value is specified through the
- * ExposureTime control. If an ExposureTime value is specified in the
- * same request where the ExposureTimeMode is changed from Auto to
- * Manual, the provided ExposureTime is applied immediately.
+ * When transitioning from ExposureTimeMode.Auto to ExposureTimeMode.Manual,
+ * the last computed exposure value is used until a new value is specified
+ * through the ExposureTime control. If an ExposureTime value is specified
+ * in the same request where the ExposureTimeMode is changed from
+ * ExposureTimeMode.Auto to ExposureTimeMode.Manual, the provided
+ * ExposureTime is applied immediately.
  */
 
 /**
@@ -321,7 +323,7 @@ namespace controls {
  * or Auto is not supported by the camera), the camera should use a
  * best-effort default value.
  *
- * If ExposureTimeModeManual is supported, the ExposureTime control must
+ * If ExposureTimeMode.Manual is supported, the ExposureTime control must
  * also be supported.
  *
  * Cameras that support manual control of the sensor shall support manual
@@ -335,7 +337,7 @@ namespace controls {
  *
  * \par Flickerless exposure mode transitions
  *
- * Applications that wish to transition from ExposureTimeModeAuto to direct
+ * Applications that wish to transition from ExposureTimeMode.Auto to direct
  * control of the exposure time without causing extra flicker can do so by
  * selecting an ExposureTime value as close as possible to the last value
  * computed by the auto exposure algorithm in order to avoid any visible
@@ -349,7 +351,7 @@ namespace controls {
  * immediately specify an ExposureTime value in the same request where
  * ExposureTimeMode is set to Manual. They should instead wait for the
  * first Request where ExposureTimeMode is reported as
- * ExposureTimeModeManual in the Request metadata, and use the reported
+ * ExposureTimeMode.Manual in the Request metadata, and use the reported
  * ExposureTime to populate the control value in the next Request to be
  * queued to the Camera.
  *
@@ -358,12 +360,12 @@ namespace controls {
  * auto exposure use the last value provided by the application as starting
  * point.
  *
- * 1. Start with ExposureTimeMode set to Auto
+ * 1. Start with ExposureTimeMode set to ExposureTimeMode.Auto
  *
- * 2. Set ExposureTimeMode to Manual
+ * 2. Set ExposureTimeMode to ExposureTimeMode.Manual
  *
  * 3. Wait for the first completed request that has ExposureTimeMode
- * set to Manual
+ * set to ExposureTimeMode.Manual
  *
  * 4. Copy the value reported in ExposureTime into a new request, and
  * submit it
@@ -404,17 +406,19 @@ namespace controls {
  * If AnalogueGain is set while this mode is active, it will be
  * ignored, and it will also not be retained.
  *
- * When transitioning from Manual to Auto mode, the AEGC should start
- * its adjustments based on the last set manual AnalogueGain value.
+ * When transitioning from AnalogueGainMode.Manual to AnalogueGainMode.Auto,
+ * the AEGC should start its adjustments based on the last set manual
+ * AnalogueGain value.
  *
  * \var AnalogueGainModeManual
  * \brief The analogue gain will not be updated by the AEGC algorithm.
  *
- * When transitioning from Auto to Manual mode, the last computed
- * gain value is used until a new value is specified through the
- * AnalogueGain control. If an AnalogueGain value is specified in the
- * same request where the AnalogueGainMode is changed from Auto to
- * Manual, the provided AnalogueGain is applied immediately.
+ * When transitioning from AnalogueGainMode.Auto to AnalogueGainMode.Manual,
+ * the last computed gain value is used until a new value is specified
+ * through the AnalogueGain control. If an AnalogueGain value is specified
+ * in the same request where the AnalogueGainMode is changed from
+ * AnalogueGainMode.Auto to AnalogueGainMode.Manual, the provided
+ * AnalogueGain is applied immediately.
  */
 
 /**
@@ -443,7 +447,7 @@ namespace controls {
  * or Auto is not supported by the camera), the camera should use a
  * best-effort default value.
  *
- * If AnalogueGainModeManual is supported, the AnalogueGain control must
+ * If AnalogueGainMode.Manual is supported, the AnalogueGain control must
  * also be supported.
  *
  * For cameras where we have control over the ISP, both ExposureTimeMode
@@ -468,17 +472,17 @@ namespace controls {
  * \enum AeFlickerModeEnum
  * \brief Supported AeFlickerMode values
  *
- * \var FlickerOff
+ * \var AeFlickerModeOff
  * \brief No flicker avoidance is performed.
  *
- * \var FlickerManual
+ * \var AeFlickerModeManual
  * \brief Manual flicker avoidance.
  *
  * Suppress flicker effects caused by lighting running with a period
  * specified by the AeFlickerPeriod control.
  * \sa AeFlickerPeriod
  *
- * \var FlickerAuto
+ * \var AeFlickerModeAuto
  * \brief Automatic flicker period detection and avoidance.
  *
  * The system will automatically determine the most likely value of
@@ -512,8 +516,8 @@ namespace controls {
  *
  * Implementations may not support all of the flicker modes listed below.
  *
- * By default the system will start in FlickerAuto mode if this is
- * supported, otherwise the flicker mode will be set to FlickerOff.
+ * By default the system will start in AeFlickerMode.Auto mode if this is
+ * supported, otherwise the flicker mode will be set to AeFlickerMode.Off.
  */
 
 /**
@@ -521,16 +525,16 @@ namespace controls {
  * \brief Manual flicker period in microseconds.
  *
  * This value sets the current flicker period to avoid. It is used when
- * AeFlickerMode is set to FlickerManual.
+ * AeFlickerMode is set to AeFlickerMode.Manual.
  *
  * To cancel 50Hz mains flicker, this should be set to 10000 (corresponding
  * to 100Hz), or 8333 (120Hz) for 60Hz mains.
  *
- * Setting the mode to FlickerManual when no AeFlickerPeriod has ever been
+ * Setting the mode to AeFlickerMode.Manual when no AeFlickerPeriod has ever been
  * set means that no flicker cancellation occurs (until the value of this
  * control is updated).
  *
- * Switching to modes other than FlickerManual has no effect on the
+ * Switching to modes other than AeFlickerMode.Manual has no effect on the
  * value of the AeFlickerPeriod control.
  *
  * \sa AeFlickerMode
@@ -543,10 +547,10 @@ namespace controls {
  * The value reported here indicates the currently detected flicker
  * period, or zero if no flicker at all is detected.
  *
- * When AeFlickerMode is set to FlickerAuto, there may be a period during
- * which the value reported here remains zero. Once a non-zero value is
- * reported, then this is the flicker period that has been detected and is
- * now being cancelled.
+ * When AeFlickerMode is set to AeFlickerMode.Auto, there may be a period
+ * during which the value reported here remains zero. Once a non-zero value
+ * is reported, then this is the flicker period that has been detected and
+ * is now being cancelled.
  *
  * In the case of 50Hz mains flicker, the value would be 10000
  * (corresponding to 100Hz), or 8333 (120Hz) for 60Hz mains flicker.
@@ -604,28 +608,28 @@ namespace controls {
  * \enum AwbModeEnum
  * \brief Supported AwbMode values
  *
- * \var AwbAuto
+ * \var AwbModeAuto
  * \brief Search over the whole colour temperature range.
  *
- * \var AwbIncandescent
+ * \var AwbModeIncandescent
  * \brief Incandescent AWB lamp mode.
  *
- * \var AwbTungsten
+ * \var AwbModeTungsten
  * \brief Tungsten AWB lamp mode.
  *
- * \var AwbFluorescent
+ * \var AwbModeFluorescent
  * \brief Fluorescent AWB lamp mode.
  *
- * \var AwbIndoor
+ * \var AwbModeIndoor
  * \brief Indoor AWB lighting mode.
  *
- * \var AwbDaylight
+ * \var AwbModeDaylight
  * \brief Daylight AWB lighting mode.
  *
- * \var AwbCloudy
+ * \var AwbModeCloudy
  * \brief Cloudy AWB lighting mode.
  *
- * \var AwbCustom
+ * \var AwbModeCustom
  * \brief Custom AWB mode.
  */
 
@@ -862,14 +866,14 @@ namespace controls {
  * In this mode it will never perform any action nor move the lens of
  * its own accord, but an application can specify the desired lens
  * position using the LensPosition control. The AfState will always
- * report AfStateIdle.
+ * report AfState.Idle.
  *
- * If the camera is started in AfModeManual, it will move the focus
+ * If the camera is started in AfMode.Manual, it will move the focus
  * lens to the position specified by the LensPosition control.
  *
  * This mode is the recommended default value for the AfMode control.
  * External cameras (as reported by the Location property set to
- * CameraLocationExternal) may use a different default value.
+ * Location.External) may use a different default value.
  *
  * \var AfModeAuto
  * \brief The AF algorithm is in auto mode.
@@ -879,17 +883,17 @@ namespace controls {
  * used to initiate a focus scan, the results of which will be
  * reported by AfState.
  *
- * If the autofocus algorithm is moved from AfModeAuto to another mode
+ * If the autofocus algorithm is moved from AfMode.Auto to another mode
  * while a scan is in progress, the scan is cancelled immediately,
  * without waiting for the scan to finish.
  *
- * When first entering this mode the AfState will report AfStateIdle.
- * When a trigger control is sent, AfState will report AfStateScanning
- * for a period before spontaneously changing to AfStateFocused or
- * AfStateFailed, depending on the outcome of the scan. It will remain
+ * When first entering this mode the AfState will report AfState.Idle.
+ * When a trigger control is sent, AfState will report AfState.Scanning
+ * for a period before spontaneously changing to AfState.Focused or
+ * AfState.Failed, depending on the outcome of the scan. It will remain
  * in this state until another scan is initiated by the AfTrigger
  * control. If a scan is cancelled (without changing to another mode),
- * AfState will return to AfStateIdle.
+ * AfState will return to AfState.Idle.
  *
  * \var AfModeContinuous
  * \brief The AF algorithm is in continuous mode.
@@ -904,9 +908,9 @@ namespace controls {
  * scanning by using the AfPause control. This allows video or still
  * images to be captured whilst guaranteeing that the focus is fixed.
  *
- * When set to AfModeContinuous, the system will immediately initiate a
- * scan so AfState will report AfStateScanning, and will settle on one
- * of AfStateFocused or AfStateFailed, depending on the scan result.
+ * When set to AfMode.Continuous, the system will immediately initiate a
+ * scan so AfState will report AfState.Scanning, and will settle on one
+ * of AfState.Focused or AfState.Failed, depending on the scan result.
  */
 
 /**
@@ -943,7 +947,7 @@ namespace controls {
  * \var AfRangeFull
  * \brief The full range of focus distances is scanned.
  *
- * This range is similar to AfRangeNormal but includes the very
+ * This range is similar to AfRange.Normal but includes the very
  * closest macro positions.
  */
 
@@ -1027,7 +1031,7 @@ namespace controls {
 /**
  * \var AfWindows
  * \brief The focus windows used by the AF algorithm when AfMetering is set to
- * AfMeteringWindows.
+ * AfMetering.Windows.
  *
  * The units used are pixels within the rectangle returned by the
  * ScalerCropMaximum property.
@@ -1058,7 +1062,7 @@ namespace controls {
  * \var AfTriggerStart
  * \brief Start an AF scan.
  *
- * Setting the control to AfTriggerStart is ignored if a scan is in
+ * Setting the control to AfTrigger.Start is ignored if a scan is in
  * progress.
  *
  * \var AfTriggerCancel
@@ -1082,8 +1086,8 @@ namespace controls {
  * \var AfTrigger
  * \brief Start an autofocus scan.
  *
- * This control starts an autofocus scan when AfMode is set to AfModeAuto,
- * and is ignored if AfMode is set to AfModeManual or AfModeContinuous. It
+ * This control starts an autofocus scan when AfMode is set to AfMode.Auto,
+ * and is ignored if AfMode is set to AfMode.Manual or AfMode.Continuous. It
  * can also be used to terminate a scan early.
  */
 
@@ -1096,28 +1100,28 @@ namespace controls {
  *
  * The autofocus algorithm is paused whether or not any kind of scan
  * is underway. AfPauseState will subsequently report
- * AfPauseStatePaused. AfState may report any of AfStateScanning,
- * AfStateFocused or AfStateFailed, depending on the algorithm's state
+ * AfPauseState.Paused. AfState may report any of AfState.Scanning,
+ * AfState.Focused or AfState.Failed, depending on the algorithm's state
  * when it received this control.
  *
  * \var AfPauseDeferred
  * \brief Pause the continuous autofocus algorithm at the end of the scan.
  *
- * This is similar to AfPauseImmediate, and if the AfState is
- * currently reporting AfStateFocused or AfStateFailed it will remain
- * in that state and AfPauseState will report AfPauseStatePaused.
+ * This is similar to AfPause.Immediate, and if the AfState is
+ * currently reporting AfState.Focused or AfState.Failed it will remain
+ * in that state and AfPauseState will report AfPauseState.Paused.
  *
- * However, if the algorithm is scanning (AfStateScanning),
- * AfPauseState will report AfPauseStatePausing until the scan is
- * finished, at which point AfState will report one of AfStateFocused
- * or AfStateFailed, and AfPauseState will change to
- * AfPauseStatePaused.
+ * However, if the algorithm is scanning (AfState.Scanning),
+ * AfPauseState will report AfPauseState.Pausing until the scan is
+ * finished, at which point AfState will report one of AfState.Focused
+ * or AfState.Failed, and AfPauseState will change to
+ * AfPauseState.Paused.
  *
  * \var AfPauseResume
  * \brief Resume continuous autofocus operation.
  *
  * The algorithm starts again from exactly where it left off, and
- * AfPauseState will report AfPauseStateRunning.
+ * AfPauseState will report AfPauseState.Running.
  */
 
 /**
@@ -1135,7 +1139,7 @@ namespace controls {
  * \brief Pause lens movements when in continuous autofocus mode.
  *
  * This control has no effect except when in continuous autofocus mode
- * (AfModeContinuous). It can be used to pause any lens movements while
+ * (AfMode.Continuous). It can be used to pause any lens movements while
  * (for example) images are captured. The algorithm remains inactive
  * until it is instructed to resume.
  */
@@ -1148,7 +1152,7 @@ namespace controls {
  * also reports back the position of the lens for each frame.
  *
  * The LensPosition control is ignored unless the AfMode is set to
- * AfModeManual, though the value is reported back unconditionally in all
+ * AfMode.Manual, though the value is reported back unconditionally in all
  * modes.
  *
  * This value, which is generally a non-integer, is the reciprocal of the
@@ -1179,31 +1183,31 @@ namespace controls {
  * \brief Supported AfState values
  *
  * \var AfStateIdle
- * \brief The AF algorithm is in manual mode (AfModeManual) or in auto mode
- * (AfModeAuto) and a scan has not yet been triggered, or an
+ * \brief The AF algorithm is in manual mode (AfMode.Manual) or in auto mode
+ * (AfMode.Auto) and a scan has not yet been triggered, or an
  * in-progress scan was cancelled.
  *
  * \var AfStateScanning
- * \brief The AF algorithm is in auto mode (AfModeAuto), and a scan has been
+ * \brief The AF algorithm is in auto mode (AfMode.Auto), and a scan has been
  * started using the AfTrigger control.
  *
- * The scan can be cancelled by sending AfTriggerCancel at which point
- * the algorithm will either move back to AfStateIdle or, if the scan
+ * The scan can be cancelled by sending AfTrigger.Cancel at which point
+ * the algorithm will either move back to AfState.Idle or, if the scan
  * actually completes before the cancel request is processed, to one
- * of AfStateFocused or AfStateFailed.
+ * of AfState.Focused or AfState.Failed.
  *
  * Alternatively the AF algorithm could be in continuous mode
- * (AfModeContinuous) at which point it may enter this state
+ * (AfMode.Continuous) at which point it may enter this state
  * spontaneously whenever it determines that a rescan is needed.
  *
  * \var AfStateFocused
- * \brief The AF algorithm is in auto (AfModeAuto) or continuous
- * (AfModeContinuous) mode and a scan has completed with the result
+ * \brief The AF algorithm is in auto (AfMode.Auto) or continuous
+ * (AfMode.Continuous) mode and a scan has completed with the result
  * that the algorithm believes the image is now in focus.
  *
  * \var AfStateFailed
- * \brief The AF algorithm is in auto (AfModeAuto) or continuous
- * (AfModeContinuous) mode and a scan has completed with the result
+ * \brief The AF algorithm is in auto (AfMode.Auto) or continuous
+ * (AfMode.Continuous) mode and a scan has completed with the result
  * that the algorithm did not find a good focus position.
  */
 
@@ -1227,17 +1231,17 @@ namespace controls {
  * though we note the following state transitions that occur when the
  * AfMode is changed.
  *
- * If the AfMode is set to AfModeManual, then the AfState will always
- * report AfStateIdle (even if the lens is subsequently moved). Changing
- * to the AfModeManual state does not initiate any lens movement.
+ * If the AfMode is set to AfMode.Manual, then the AfState will always
+ * report AfState.Idle (even if the lens is subsequently moved). Changing
+ * to the AfMode.Manual state does not initiate any lens movement.
  *
- * If the AfMode is set to AfModeAuto then the AfState will report
- * AfStateIdle. However, if AfModeAuto and AfTriggerStart are sent
- * together then AfState will omit AfStateIdle and move straight to
- * AfStateScanning (and start a scan).
+ * If the AfMode is set to AfMode.Auto then the AfState will report
+ * AfState.Idle. However, if AfMode.Auto and AfTrigger.Start are sent
+ * together then AfState will omit AfState.Idle and move straight to
+ * AfState.Scanning (and start a scan).
  *
- * If the AfMode is set to AfModeContinuous then the AfState will
- * initially report AfStateScanning.
+ * If the AfMode is set to AfMode.Continuous then the AfState will
+ * initially report AfState.Scanning.
  */
 
 /**
@@ -1249,18 +1253,18 @@ namespace controls {
  * spontaneously.
  *
  * \var AfPauseStatePausing
- * \brief Continuous AF has been sent an AfPauseDeferred control, and will
+ * \brief Continuous AF has been sent an AfPause.Deferred control, and will
  * pause as soon as any in-progress scan completes.
  *
  * When the scan completes, the AfPauseState control will report
- * AfPauseStatePaused. No new scans will be start spontaneously until
- * the AfPauseResume control is sent.
+ * AfPauseState.Paused. No new scans will be start spontaneously until
+ * the AfPause.Resume control is sent.
  *
  * \var AfPauseStatePaused
  * \brief Continuous AF is paused.
  *
  * No further state changes or lens movements will occur until the
- * AfPauseResume control is sent.
+ * AfPause.Resume control is sent.
  */
 
 /**
@@ -1277,12 +1281,12 @@ namespace controls {
  * \var AfPauseState
  * \brief Report whether the autofocus is currently running, paused or pausing.
  *
- * This control is only applicable in continuous (AfModeContinuous) mode,
+ * This control is only applicable in continuous (AfMode.Continuous) mode,
  * and reports whether the algorithm is currently running, paused or
  * pausing (that is, will pause as soon as any in-progress scan
  * completes).
  *
- * Any change to AfMode will cause AfPauseStateRunning to be reported.
+ * Any change to AfMode will cause AfPauseState.Running to be reported.
  */
 
 /**
@@ -1300,7 +1304,7 @@ namespace controls {
  * The multiple exposures will not be merged together and will be
  * returned to the application as they are. Each image will be tagged
  * with the correct HDR channel, indicating what kind of exposure it
- * is. The tag should be the same as in the HdrModeMultiExposure case.
+ * is. The tag should be the same as in the HdrMode.MultiExposure case.
  *
  * The expectation is that an application using this mode would merge
  * the frames to create HDR images for itself if it requires them.
@@ -1434,28 +1438,28 @@ namespace controls {
  * \enum WdrModeEnum
  * \brief Supported WdrMode values
  *
- * \var WdrOff
+ * \var WdrModeOff
  * \brief Wdr is disabled.
  *
- * \var WdrLinear
+ * \var WdrModeLinear
  * \brief Apply a linear global tone mapping curve.
  * A curve with two linear sections is applied. This produces good results at the expense of a slightly artificial look.
  *
- * \var WdrPower
+ * \var WdrModePower
  * \brief Apply a power global tone mapping curve.
  *
  * This curve has high gain values on the dark areas of an image and
  * high compression values on the bright area. It therefore tends to
  * produce noticeable noise artifacts.
  *
- * \var WdrExponential
+ * \var WdrModeExponential
  * \brief Apply an exponential global tone mapping curve.
  *
  * This curve has lower gain values in dark areas compared to the power
  * curve but produces a more natural look compared to the linear curve.
  * It is therefore the best choice for most scenes.
  *
- * \var WdrHistogramEqualization
+ * \var WdrModeHistogramEqualization
  * \brief Apply histogram equalization.
  *
  * This curve preserves most of the information of the image at the
@@ -1605,13 +1609,13 @@ namespace draft {
  * \enum ColorCorrectionAberrationModeEnum
  * \brief Supported ColorCorrectionAberrationMode values
  *
- * \var ColorCorrectionAberrationOff
+ * \var ColorCorrectionAberrationModeOff
  * \brief No aberration correction is applied.
  *
- * \var ColorCorrectionAberrationFast
+ * \var ColorCorrectionAberrationModeFast
  * \brief Aberration correction will not slow down the frame rate.
  *
- * \var ColorCorrectionAberrationHighQuality
+ * \var ColorCorrectionAberrationModeHighQuality
  * \brief High quality aberration correction which might reduce the frame
  * rate.
  */
@@ -1644,10 +1648,10 @@ namespace draft {
  * \var AwbStateSearching
  * \brief The AWB algorithm has not converged yet.
  *
- * \var AwbConverged
+ * \var AwbStateConverged
  * \brief The AWB algorithm has converged.
  *
- * \var AwbLocked
+ * \var AwbStateLocked
  * \brief The AWB algorithm is locked.
  */
 
@@ -1749,7 +1753,7 @@ namespace draft {
  * full sensor pixel array height.
  *
  * \var TestPatternModeColorBarsFadeToGray
- * \brief The test pattern is similar to TestPatternModeColorBars,
+ * \brief The test pattern is similar to TestPatternMode.ColorBars,
  * except that each bar should start at its specified color at the top
  * and fade to gray at the bottom. Furthermore each bar is further
  * subdevided into a left and right half. The left half should have a
@@ -1903,51 +1907,51 @@ extern const std::array<const ControlValue, 3> AeStateValues = {
 	static_cast<int32_t>(AeStateConverged),
 };
 extern const std::map<std::string, int32_t> AeStateNameValueMap = {
-	{ "AeStateIdle", AeStateIdle },
-	{ "AeStateSearching", AeStateSearching },
-	{ "AeStateConverged", AeStateConverged },
+	{ "Idle", AeStateIdle },
+	{ "Searching", AeStateSearching },
+	{ "Converged", AeStateConverged },
 };
 extern const Control<int32_t> AeState(AE_STATE, "AeState", "libcamera", ControlId::Direction::Out, AeStateNameValueMap);
 
 extern const std::array<const ControlValue, 4> AeMeteringModeValues = {
-	static_cast<int32_t>(MeteringCentreWeighted),
-	static_cast<int32_t>(MeteringSpot),
-	static_cast<int32_t>(MeteringMatrix),
-	static_cast<int32_t>(MeteringCustom),
+	static_cast<int32_t>(AeMeteringModeCentreWeighted),
+	static_cast<int32_t>(AeMeteringModeSpot),
+	static_cast<int32_t>(AeMeteringModeMatrix),
+	static_cast<int32_t>(AeMeteringModeCustom),
 };
 extern const std::map<std::string, int32_t> AeMeteringModeNameValueMap = {
-	{ "MeteringCentreWeighted", MeteringCentreWeighted },
-	{ "MeteringSpot", MeteringSpot },
-	{ "MeteringMatrix", MeteringMatrix },
-	{ "MeteringCustom", MeteringCustom },
+	{ "CentreWeighted", AeMeteringModeCentreWeighted },
+	{ "Spot", AeMeteringModeSpot },
+	{ "Matrix", AeMeteringModeMatrix },
+	{ "Custom", AeMeteringModeCustom },
 };
 extern const Control<int32_t> AeMeteringMode(AE_METERING_MODE, "AeMeteringMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AeMeteringModeNameValueMap);
 
 extern const std::array<const ControlValue, 4> AeConstraintModeValues = {
-	static_cast<int32_t>(ConstraintNormal),
-	static_cast<int32_t>(ConstraintHighlight),
-	static_cast<int32_t>(ConstraintShadows),
-	static_cast<int32_t>(ConstraintCustom),
+	static_cast<int32_t>(AeConstraintModeNormal),
+	static_cast<int32_t>(AeConstraintModeHighlight),
+	static_cast<int32_t>(AeConstraintModeShadows),
+	static_cast<int32_t>(AeConstraintModeCustom),
 };
 extern const std::map<std::string, int32_t> AeConstraintModeNameValueMap = {
-	{ "ConstraintNormal", ConstraintNormal },
-	{ "ConstraintHighlight", ConstraintHighlight },
-	{ "ConstraintShadows", ConstraintShadows },
-	{ "ConstraintCustom", ConstraintCustom },
+	{ "Normal", AeConstraintModeNormal },
+	{ "Highlight", AeConstraintModeHighlight },
+	{ "Shadows", AeConstraintModeShadows },
+	{ "Custom", AeConstraintModeCustom },
 };
 extern const Control<int32_t> AeConstraintMode(AE_CONSTRAINT_MODE, "AeConstraintMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AeConstraintModeNameValueMap);
 
 extern const std::array<const ControlValue, 4> AeExposureModeValues = {
-	static_cast<int32_t>(ExposureNormal),
-	static_cast<int32_t>(ExposureShort),
-	static_cast<int32_t>(ExposureLong),
-	static_cast<int32_t>(ExposureCustom),
+	static_cast<int32_t>(AeExposureModeNormal),
+	static_cast<int32_t>(AeExposureModeShort),
+	static_cast<int32_t>(AeExposureModeLong),
+	static_cast<int32_t>(AeExposureModeCustom),
 };
 extern const std::map<std::string, int32_t> AeExposureModeNameValueMap = {
-	{ "ExposureNormal", ExposureNormal },
-	{ "ExposureShort", ExposureShort },
-	{ "ExposureLong", ExposureLong },
-	{ "ExposureCustom", ExposureCustom },
+	{ "Normal", AeExposureModeNormal },
+	{ "Short", AeExposureModeShort },
+	{ "Long", AeExposureModeLong },
+	{ "Custom", AeExposureModeCustom },
 };
 extern const Control<int32_t> AeExposureMode(AE_EXPOSURE_MODE, "AeExposureMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AeExposureModeNameValueMap);
 
@@ -1960,8 +1964,8 @@ extern const std::array<const ControlValue, 2> ExposureTimeModeValues = {
 	static_cast<int32_t>(ExposureTimeModeManual),
 };
 extern const std::map<std::string, int32_t> ExposureTimeModeNameValueMap = {
-	{ "ExposureTimeModeAuto", ExposureTimeModeAuto },
-	{ "ExposureTimeModeManual", ExposureTimeModeManual },
+	{ "Auto", ExposureTimeModeAuto },
+	{ "Manual", ExposureTimeModeManual },
 };
 extern const Control<int32_t> ExposureTimeMode(EXPOSURE_TIME_MODE, "ExposureTimeMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, ExposureTimeModeNameValueMap);
 
@@ -1972,20 +1976,20 @@ extern const std::array<const ControlValue, 2> AnalogueGainModeValues = {
 	static_cast<int32_t>(AnalogueGainModeManual),
 };
 extern const std::map<std::string, int32_t> AnalogueGainModeNameValueMap = {
-	{ "AnalogueGainModeAuto", AnalogueGainModeAuto },
-	{ "AnalogueGainModeManual", AnalogueGainModeManual },
+	{ "Auto", AnalogueGainModeAuto },
+	{ "Manual", AnalogueGainModeManual },
 };
 extern const Control<int32_t> AnalogueGainMode(ANALOGUE_GAIN_MODE, "AnalogueGainMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AnalogueGainModeNameValueMap);
 
 extern const std::array<const ControlValue, 3> AeFlickerModeValues = {
-	static_cast<int32_t>(FlickerOff),
-	static_cast<int32_t>(FlickerManual),
-	static_cast<int32_t>(FlickerAuto),
+	static_cast<int32_t>(AeFlickerModeOff),
+	static_cast<int32_t>(AeFlickerModeManual),
+	static_cast<int32_t>(AeFlickerModeAuto),
 };
 extern const std::map<std::string, int32_t> AeFlickerModeNameValueMap = {
-	{ "FlickerOff", FlickerOff },
-	{ "FlickerManual", FlickerManual },
-	{ "FlickerAuto", FlickerAuto },
+	{ "Off", AeFlickerModeOff },
+	{ "Manual", AeFlickerModeManual },
+	{ "Auto", AeFlickerModeAuto },
 };
 extern const Control<int32_t> AeFlickerMode(AE_FLICKER_MODE, "AeFlickerMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AeFlickerModeNameValueMap);
 
@@ -2002,42 +2006,42 @@ extern const Control<float> Lux(LUX, "Lux", "libcamera", ControlId::Direction::O
 extern const Control<bool> AwbEnable(AWB_ENABLE, "AwbEnable", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const std::array<const ControlValue, 8> AwbModeValues = {
-	static_cast<int32_t>(AwbAuto),
-	static_cast<int32_t>(AwbIncandescent),
-	static_cast<int32_t>(AwbTungsten),
-	static_cast<int32_t>(AwbFluorescent),
-	static_cast<int32_t>(AwbIndoor),
-	static_cast<int32_t>(AwbDaylight),
-	static_cast<int32_t>(AwbCloudy),
-	static_cast<int32_t>(AwbCustom),
+	static_cast<int32_t>(AwbModeAuto),
+	static_cast<int32_t>(AwbModeIncandescent),
+	static_cast<int32_t>(AwbModeTungsten),
+	static_cast<int32_t>(AwbModeFluorescent),
+	static_cast<int32_t>(AwbModeIndoor),
+	static_cast<int32_t>(AwbModeDaylight),
+	static_cast<int32_t>(AwbModeCloudy),
+	static_cast<int32_t>(AwbModeCustom),
 };
 extern const std::map<std::string, int32_t> AwbModeNameValueMap = {
-	{ "AwbAuto", AwbAuto },
-	{ "AwbIncandescent", AwbIncandescent },
-	{ "AwbTungsten", AwbTungsten },
-	{ "AwbFluorescent", AwbFluorescent },
-	{ "AwbIndoor", AwbIndoor },
-	{ "AwbDaylight", AwbDaylight },
-	{ "AwbCloudy", AwbCloudy },
-	{ "AwbCustom", AwbCustom },
+	{ "Auto", AwbModeAuto },
+	{ "Incandescent", AwbModeIncandescent },
+	{ "Tungsten", AwbModeTungsten },
+	{ "Fluorescent", AwbModeFluorescent },
+	{ "Indoor", AwbModeIndoor },
+	{ "Daylight", AwbModeDaylight },
+	{ "Cloudy", AwbModeCloudy },
+	{ "Custom", AwbModeCustom },
 };
 extern const Control<int32_t> AwbMode(AWB_MODE, "AwbMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AwbModeNameValueMap);
 
 extern const Control<bool> AwbLocked(AWB_LOCKED, "AwbLocked", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const float, 2>> ColourGains(COLOUR_GAINS, "ColourGains", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
+extern const Control<std::span<const float, 2>> ColourGains(COLOUR_GAINS, "ColourGains", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const Control<int32_t> ColourTemperature(COLOUR_TEMPERATURE, "ColourTemperature", "libcamera", ControlId::Direction::Out);
 
 extern const Control<float> Saturation(SATURATION, "Saturation", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
-extern const Control<Span<const int32_t, 4>> SensorBlackLevels(SENSOR_BLACK_LEVELS, "SensorBlackLevels", "libcamera", ControlId::Direction::Out);
+extern const Control<std::span<const int32_t, 4>> SensorBlackLevels(SENSOR_BLACK_LEVELS, "SensorBlackLevels", "libcamera", ControlId::Direction::Out);
 
 extern const Control<float> Sharpness(SHARPNESS, "Sharpness", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const Control<int32_t> FocusFoM(FOCUS_FO_M, "FocusFoM", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const float, 9>> ColourCorrectionMatrix(COLOUR_CORRECTION_MATRIX, "ColourCorrectionMatrix", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
+extern const Control<std::span<const float, 9>> ColourCorrectionMatrix(COLOUR_CORRECTION_MATRIX, "ColourCorrectionMatrix", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const Control<Rectangle> ScalerCrop(SCALER_CROP, "ScalerCrop", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
@@ -2045,7 +2049,7 @@ extern const Control<float> DigitalGain(DIGITAL_GAIN, "DigitalGain", "libcamera"
 
 extern const Control<int64_t> FrameDuration(FRAME_DURATION, "FrameDuration", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const int64_t, 2>> FrameDurationLimits(FRAME_DURATION_LIMITS, "FrameDurationLimits", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
+extern const Control<std::span<const int64_t, 2>> FrameDurationLimits(FRAME_DURATION_LIMITS, "FrameDurationLimits", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const Control<float> SensorTemperature(SENSOR_TEMPERATURE, "SensorTemperature", "libcamera", ControlId::Direction::Out);
 
@@ -2057,9 +2061,9 @@ extern const std::array<const ControlValue, 3> AfModeValues = {
 	static_cast<int32_t>(AfModeContinuous),
 };
 extern const std::map<std::string, int32_t> AfModeNameValueMap = {
-	{ "AfModeManual", AfModeManual },
-	{ "AfModeAuto", AfModeAuto },
-	{ "AfModeContinuous", AfModeContinuous },
+	{ "Manual", AfModeManual },
+	{ "Auto", AfModeAuto },
+	{ "Continuous", AfModeContinuous },
 };
 extern const Control<int32_t> AfMode(AF_MODE, "AfMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AfModeNameValueMap);
 
@@ -2069,9 +2073,9 @@ extern const std::array<const ControlValue, 3> AfRangeValues = {
 	static_cast<int32_t>(AfRangeFull),
 };
 extern const std::map<std::string, int32_t> AfRangeNameValueMap = {
-	{ "AfRangeNormal", AfRangeNormal },
-	{ "AfRangeMacro", AfRangeMacro },
-	{ "AfRangeFull", AfRangeFull },
+	{ "Normal", AfRangeNormal },
+	{ "Macro", AfRangeMacro },
+	{ "Full", AfRangeFull },
 };
 extern const Control<int32_t> AfRange(AF_RANGE, "AfRange", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AfRangeNameValueMap);
 
@@ -2080,8 +2084,8 @@ extern const std::array<const ControlValue, 2> AfSpeedValues = {
 	static_cast<int32_t>(AfSpeedFast),
 };
 extern const std::map<std::string, int32_t> AfSpeedNameValueMap = {
-	{ "AfSpeedNormal", AfSpeedNormal },
-	{ "AfSpeedFast", AfSpeedFast },
+	{ "Normal", AfSpeedNormal },
+	{ "Fast", AfSpeedFast },
 };
 extern const Control<int32_t> AfSpeed(AF_SPEED, "AfSpeed", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AfSpeedNameValueMap);
 
@@ -2090,20 +2094,20 @@ extern const std::array<const ControlValue, 2> AfMeteringValues = {
 	static_cast<int32_t>(AfMeteringWindows),
 };
 extern const std::map<std::string, int32_t> AfMeteringNameValueMap = {
-	{ "AfMeteringAuto", AfMeteringAuto },
-	{ "AfMeteringWindows", AfMeteringWindows },
+	{ "Auto", AfMeteringAuto },
+	{ "Windows", AfMeteringWindows },
 };
 extern const Control<int32_t> AfMetering(AF_METERING, "AfMetering", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, AfMeteringNameValueMap);
 
-extern const Control<Span<const Rectangle>> AfWindows(AF_WINDOWS, "AfWindows", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
+extern const Control<std::span<const Rectangle>> AfWindows(AF_WINDOWS, "AfWindows", "libcamera", ControlId::Direction::In | ControlId::Direction::Out);
 
 extern const std::array<const ControlValue, 2> AfTriggerValues = {
 	static_cast<int32_t>(AfTriggerStart),
 	static_cast<int32_t>(AfTriggerCancel),
 };
 extern const std::map<std::string, int32_t> AfTriggerNameValueMap = {
-	{ "AfTriggerStart", AfTriggerStart },
-	{ "AfTriggerCancel", AfTriggerCancel },
+	{ "Start", AfTriggerStart },
+	{ "Cancel", AfTriggerCancel },
 };
 extern const Control<int32_t> AfTrigger(AF_TRIGGER, "AfTrigger", "libcamera", ControlId::Direction::In, AfTriggerNameValueMap);
 
@@ -2113,9 +2117,9 @@ extern const std::array<const ControlValue, 3> AfPauseValues = {
 	static_cast<int32_t>(AfPauseResume),
 };
 extern const std::map<std::string, int32_t> AfPauseNameValueMap = {
-	{ "AfPauseImmediate", AfPauseImmediate },
-	{ "AfPauseDeferred", AfPauseDeferred },
-	{ "AfPauseResume", AfPauseResume },
+	{ "Immediate", AfPauseImmediate },
+	{ "Deferred", AfPauseDeferred },
+	{ "Resume", AfPauseResume },
 };
 extern const Control<int32_t> AfPause(AF_PAUSE, "AfPause", "libcamera", ControlId::Direction::In, AfPauseNameValueMap);
 
@@ -2128,10 +2132,10 @@ extern const std::array<const ControlValue, 4> AfStateValues = {
 	static_cast<int32_t>(AfStateFailed),
 };
 extern const std::map<std::string, int32_t> AfStateNameValueMap = {
-	{ "AfStateIdle", AfStateIdle },
-	{ "AfStateScanning", AfStateScanning },
-	{ "AfStateFocused", AfStateFocused },
-	{ "AfStateFailed", AfStateFailed },
+	{ "Idle", AfStateIdle },
+	{ "Scanning", AfStateScanning },
+	{ "Focused", AfStateFocused },
+	{ "Failed", AfStateFailed },
 };
 extern const Control<int32_t> AfState(AF_STATE, "AfState", "libcamera", ControlId::Direction::Out, AfStateNameValueMap);
 
@@ -2141,9 +2145,9 @@ extern const std::array<const ControlValue, 3> AfPauseStateValues = {
 	static_cast<int32_t>(AfPauseStatePaused),
 };
 extern const std::map<std::string, int32_t> AfPauseStateNameValueMap = {
-	{ "AfPauseStateRunning", AfPauseStateRunning },
-	{ "AfPauseStatePausing", AfPauseStatePausing },
-	{ "AfPauseStatePaused", AfPauseStatePaused },
+	{ "Running", AfPauseStateRunning },
+	{ "Pausing", AfPauseStatePausing },
+	{ "Paused", AfPauseStatePaused },
 };
 extern const Control<int32_t> AfPauseState(AF_PAUSE_STATE, "AfPauseState", "libcamera", ControlId::Direction::Out, AfPauseStateNameValueMap);
 
@@ -2155,11 +2159,11 @@ extern const std::array<const ControlValue, 5> HdrModeValues = {
 	static_cast<int32_t>(HdrModeNight),
 };
 extern const std::map<std::string, int32_t> HdrModeNameValueMap = {
-	{ "HdrModeOff", HdrModeOff },
-	{ "HdrModeMultiExposureUnmerged", HdrModeMultiExposureUnmerged },
-	{ "HdrModeMultiExposure", HdrModeMultiExposure },
-	{ "HdrModeSingleExposure", HdrModeSingleExposure },
-	{ "HdrModeNight", HdrModeNight },
+	{ "Off", HdrModeOff },
+	{ "MultiExposureUnmerged", HdrModeMultiExposureUnmerged },
+	{ "MultiExposure", HdrModeMultiExposure },
+	{ "SingleExposure", HdrModeSingleExposure },
+	{ "Night", HdrModeNight },
 };
 extern const Control<int32_t> HdrMode(HDR_MODE, "HdrMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, HdrModeNameValueMap);
 
@@ -2170,10 +2174,10 @@ extern const std::array<const ControlValue, 4> HdrChannelValues = {
 	static_cast<int32_t>(HdrChannelLong),
 };
 extern const std::map<std::string, int32_t> HdrChannelNameValueMap = {
-	{ "HdrChannelNone", HdrChannelNone },
-	{ "HdrChannelShort", HdrChannelShort },
-	{ "HdrChannelMedium", HdrChannelMedium },
-	{ "HdrChannelLong", HdrChannelLong },
+	{ "None", HdrChannelNone },
+	{ "Short", HdrChannelShort },
+	{ "Medium", HdrChannelMedium },
+	{ "Long", HdrChannelLong },
 };
 extern const Control<int32_t> HdrChannel(HDR_CHANNEL, "HdrChannel", "libcamera", ControlId::Direction::Out, HdrChannelNameValueMap);
 
@@ -2184,18 +2188,18 @@ extern const Control<bool> DebugMetadataEnable(DEBUG_METADATA_ENABLE, "DebugMeta
 extern const Control<int64_t> FrameWallClock(FRAME_WALL_CLOCK, "FrameWallClock", "libcamera", ControlId::Direction::Out);
 
 extern const std::array<const ControlValue, 5> WdrModeValues = {
-	static_cast<int32_t>(WdrOff),
-	static_cast<int32_t>(WdrLinear),
-	static_cast<int32_t>(WdrPower),
-	static_cast<int32_t>(WdrExponential),
-	static_cast<int32_t>(WdrHistogramEqualization),
+	static_cast<int32_t>(WdrModeOff),
+	static_cast<int32_t>(WdrModeLinear),
+	static_cast<int32_t>(WdrModePower),
+	static_cast<int32_t>(WdrModeExponential),
+	static_cast<int32_t>(WdrModeHistogramEqualization),
 };
 extern const std::map<std::string, int32_t> WdrModeNameValueMap = {
-	{ "WdrOff", WdrOff },
-	{ "WdrLinear", WdrLinear },
-	{ "WdrPower", WdrPower },
-	{ "WdrExponential", WdrExponential },
-	{ "WdrHistogramEqualization", WdrHistogramEqualization },
+	{ "Off", WdrModeOff },
+	{ "Linear", WdrModeLinear },
+	{ "Power", WdrModePower },
+	{ "Exponential", WdrModeExponential },
+	{ "HistogramEqualization", WdrModeHistogramEqualization },
 };
 extern const Control<int32_t> WdrMode(WDR_MODE, "WdrMode", "libcamera", ControlId::Direction::In | ControlId::Direction::Out, WdrModeNameValueMap);
 
@@ -2219,9 +2223,9 @@ extern const std::array<const ControlValue, 3> AePrecaptureTriggerValues = {
 	static_cast<int32_t>(AePrecaptureTriggerCancel),
 };
 extern const std::map<std::string, int32_t> AePrecaptureTriggerNameValueMap = {
-	{ "AePrecaptureTriggerIdle", AePrecaptureTriggerIdle },
-	{ "AePrecaptureTriggerStart", AePrecaptureTriggerStart },
-	{ "AePrecaptureTriggerCancel", AePrecaptureTriggerCancel },
+	{ "Idle", AePrecaptureTriggerIdle },
+	{ "Start", AePrecaptureTriggerStart },
+	{ "Cancel", AePrecaptureTriggerCancel },
 };
 extern const Control<int32_t> AePrecaptureTrigger(AE_PRECAPTURE_TRIGGER, "AePrecaptureTrigger", "draft", ControlId::Direction::In | ControlId::Direction::Out, AePrecaptureTriggerNameValueMap);
 
@@ -2233,37 +2237,37 @@ extern const std::array<const ControlValue, 5> NoiseReductionModeValues = {
 	static_cast<int32_t>(NoiseReductionModeZSL),
 };
 extern const std::map<std::string, int32_t> NoiseReductionModeNameValueMap = {
-	{ "NoiseReductionModeOff", NoiseReductionModeOff },
-	{ "NoiseReductionModeFast", NoiseReductionModeFast },
-	{ "NoiseReductionModeHighQuality", NoiseReductionModeHighQuality },
-	{ "NoiseReductionModeMinimal", NoiseReductionModeMinimal },
-	{ "NoiseReductionModeZSL", NoiseReductionModeZSL },
+	{ "Off", NoiseReductionModeOff },
+	{ "Fast", NoiseReductionModeFast },
+	{ "HighQuality", NoiseReductionModeHighQuality },
+	{ "Minimal", NoiseReductionModeMinimal },
+	{ "ZSL", NoiseReductionModeZSL },
 };
 extern const Control<int32_t> NoiseReductionMode(NOISE_REDUCTION_MODE, "NoiseReductionMode", "draft", ControlId::Direction::In | ControlId::Direction::Out, NoiseReductionModeNameValueMap);
 
 extern const std::array<const ControlValue, 3> ColorCorrectionAberrationModeValues = {
-	static_cast<int32_t>(ColorCorrectionAberrationOff),
-	static_cast<int32_t>(ColorCorrectionAberrationFast),
-	static_cast<int32_t>(ColorCorrectionAberrationHighQuality),
+	static_cast<int32_t>(ColorCorrectionAberrationModeOff),
+	static_cast<int32_t>(ColorCorrectionAberrationModeFast),
+	static_cast<int32_t>(ColorCorrectionAberrationModeHighQuality),
 };
 extern const std::map<std::string, int32_t> ColorCorrectionAberrationModeNameValueMap = {
-	{ "ColorCorrectionAberrationOff", ColorCorrectionAberrationOff },
-	{ "ColorCorrectionAberrationFast", ColorCorrectionAberrationFast },
-	{ "ColorCorrectionAberrationHighQuality", ColorCorrectionAberrationHighQuality },
+	{ "Off", ColorCorrectionAberrationModeOff },
+	{ "Fast", ColorCorrectionAberrationModeFast },
+	{ "HighQuality", ColorCorrectionAberrationModeHighQuality },
 };
 extern const Control<int32_t> ColorCorrectionAberrationMode(COLOR_CORRECTION_ABERRATION_MODE, "ColorCorrectionAberrationMode", "draft", ControlId::Direction::In | ControlId::Direction::Out, ColorCorrectionAberrationModeNameValueMap);
 
 extern const std::array<const ControlValue, 4> AwbStateValues = {
 	static_cast<int32_t>(AwbStateInactive),
 	static_cast<int32_t>(AwbStateSearching),
-	static_cast<int32_t>(AwbConverged),
-	static_cast<int32_t>(AwbLocked),
+	static_cast<int32_t>(AwbStateConverged),
+	static_cast<int32_t>(AwbStateLocked),
 };
 extern const std::map<std::string, int32_t> AwbStateNameValueMap = {
-	{ "AwbStateInactive", AwbStateInactive },
-	{ "AwbStateSearching", AwbStateSearching },
-	{ "AwbConverged", AwbConverged },
-	{ "AwbLocked", AwbLocked },
+	{ "Inactive", AwbStateInactive },
+	{ "Searching", AwbStateSearching },
+	{ "Converged", AwbStateConverged },
+	{ "Locked", AwbStateLocked },
 };
 extern const Control<int32_t> AwbState(AWB_STATE, "AwbState", "draft", ControlId::Direction::Out, AwbStateNameValueMap);
 
@@ -2274,8 +2278,8 @@ extern const std::array<const ControlValue, 2> LensShadingMapModeValues = {
 	static_cast<int32_t>(LensShadingMapModeOn),
 };
 extern const std::map<std::string, int32_t> LensShadingMapModeNameValueMap = {
-	{ "LensShadingMapModeOff", LensShadingMapModeOff },
-	{ "LensShadingMapModeOn", LensShadingMapModeOn },
+	{ "Off", LensShadingMapModeOff },
+	{ "On", LensShadingMapModeOn },
 };
 extern const Control<int32_t> LensShadingMapMode(LENS_SHADING_MAP_MODE, "LensShadingMapMode", "draft", ControlId::Direction::In | ControlId::Direction::Out, LensShadingMapModeNameValueMap);
 
@@ -2292,12 +2296,12 @@ extern const std::array<const ControlValue, 6> TestPatternModeValues = {
 	static_cast<int32_t>(TestPatternModeCustom1),
 };
 extern const std::map<std::string, int32_t> TestPatternModeNameValueMap = {
-	{ "TestPatternModeOff", TestPatternModeOff },
-	{ "TestPatternModeSolidColor", TestPatternModeSolidColor },
-	{ "TestPatternModeColorBars", TestPatternModeColorBars },
-	{ "TestPatternModeColorBarsFadeToGray", TestPatternModeColorBarsFadeToGray },
-	{ "TestPatternModePn9", TestPatternModePn9 },
-	{ "TestPatternModeCustom1", TestPatternModeCustom1 },
+	{ "Off", TestPatternModeOff },
+	{ "SolidColor", TestPatternModeSolidColor },
+	{ "ColorBars", TestPatternModeColorBars },
+	{ "ColorBarsFadeToGray", TestPatternModeColorBarsFadeToGray },
+	{ "Pn9", TestPatternModePn9 },
+	{ "Custom1", TestPatternModeCustom1 },
 };
 extern const Control<int32_t> TestPatternMode(TEST_PATTERN_MODE, "TestPatternMode", "draft", ControlId::Direction::In | ControlId::Direction::Out, TestPatternModeNameValueMap);
 
@@ -2307,19 +2311,19 @@ extern const std::array<const ControlValue, 3> FaceDetectModeValues = {
 	static_cast<int32_t>(FaceDetectModeFull),
 };
 extern const std::map<std::string, int32_t> FaceDetectModeNameValueMap = {
-	{ "FaceDetectModeOff", FaceDetectModeOff },
-	{ "FaceDetectModeSimple", FaceDetectModeSimple },
-	{ "FaceDetectModeFull", FaceDetectModeFull },
+	{ "Off", FaceDetectModeOff },
+	{ "Simple", FaceDetectModeSimple },
+	{ "Full", FaceDetectModeFull },
 };
 extern const Control<int32_t> FaceDetectMode(FACE_DETECT_MODE, "FaceDetectMode", "draft", ControlId::Direction::In | ControlId::Direction::Out, FaceDetectModeNameValueMap);
 
-extern const Control<Span<const Rectangle>> FaceDetectFaceRectangles(FACE_DETECT_FACE_RECTANGLES, "FaceDetectFaceRectangles", "draft", ControlId::Direction::Out);
+extern const Control<std::span<const Rectangle>> FaceDetectFaceRectangles(FACE_DETECT_FACE_RECTANGLES, "FaceDetectFaceRectangles", "draft", ControlId::Direction::Out);
 
-extern const Control<Span<const uint8_t>> FaceDetectFaceScores(FACE_DETECT_FACE_SCORES, "FaceDetectFaceScores", "draft", ControlId::Direction::Out);
+extern const Control<std::span<const uint8_t>> FaceDetectFaceScores(FACE_DETECT_FACE_SCORES, "FaceDetectFaceScores", "draft", ControlId::Direction::Out);
 
-extern const Control<Span<const Point>> FaceDetectFaceLandmarks(FACE_DETECT_FACE_LANDMARKS, "FaceDetectFaceLandmarks", "draft", ControlId::Direction::Out);
+extern const Control<std::span<const Point>> FaceDetectFaceLandmarks(FACE_DETECT_FACE_LANDMARKS, "FaceDetectFaceLandmarks", "draft", ControlId::Direction::Out);
 
-extern const Control<Span<const int32_t>> FaceDetectFaceIds(FACE_DETECT_FACE_IDS, "FaceDetectFaceIds", "draft", ControlId::Direction::Out);
+extern const Control<std::span<const int32_t>> FaceDetectFaceIds(FACE_DETECT_FACE_IDS, "FaceDetectFaceIds", "draft", ControlId::Direction::Out);
 
 
 

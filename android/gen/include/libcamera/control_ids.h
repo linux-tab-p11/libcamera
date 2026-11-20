@@ -93,30 +93,30 @@ extern const std::map<std::string, int32_t> AeStateNameValueMap;
 extern const Control<int32_t> AeState;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AE_STATE
 enum AeMeteringModeEnum {
-	MeteringCentreWeighted = 0,
-	MeteringSpot = 1,
-	MeteringMatrix = 2,
-	MeteringCustom = 3,
+	AeMeteringModeCentreWeighted = 0,
+	AeMeteringModeSpot = 1,
+	AeMeteringModeMatrix = 2,
+	AeMeteringModeCustom = 3,
 };
 extern const std::array<const ControlValue, 4> AeMeteringModeValues;
 extern const std::map<std::string, int32_t> AeMeteringModeNameValueMap;
 extern const Control<int32_t> AeMeteringMode;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AE_METERING_MODE
 enum AeConstraintModeEnum {
-	ConstraintNormal = 0,
-	ConstraintHighlight = 1,
-	ConstraintShadows = 2,
-	ConstraintCustom = 3,
+	AeConstraintModeNormal = 0,
+	AeConstraintModeHighlight = 1,
+	AeConstraintModeShadows = 2,
+	AeConstraintModeCustom = 3,
 };
 extern const std::array<const ControlValue, 4> AeConstraintModeValues;
 extern const std::map<std::string, int32_t> AeConstraintModeNameValueMap;
 extern const Control<int32_t> AeConstraintMode;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AE_CONSTRAINT_MODE
 enum AeExposureModeEnum {
-	ExposureNormal = 0,
-	ExposureShort = 1,
-	ExposureLong = 2,
-	ExposureCustom = 3,
+	AeExposureModeNormal = 0,
+	AeExposureModeShort = 1,
+	AeExposureModeLong = 2,
+	AeExposureModeCustom = 3,
 };
 extern const std::array<const ControlValue, 4> AeExposureModeValues;
 extern const std::map<std::string, int32_t> AeExposureModeNameValueMap;
@@ -145,9 +145,9 @@ extern const std::map<std::string, int32_t> AnalogueGainModeNameValueMap;
 extern const Control<int32_t> AnalogueGainMode;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_ANALOGUE_GAIN_MODE
 enum AeFlickerModeEnum {
-	FlickerOff = 0,
-	FlickerManual = 1,
-	FlickerAuto = 2,
+	AeFlickerModeOff = 0,
+	AeFlickerModeManual = 1,
+	AeFlickerModeAuto = 2,
 };
 extern const std::array<const ControlValue, 3> AeFlickerModeValues;
 extern const std::map<std::string, int32_t> AeFlickerModeNameValueMap;
@@ -166,14 +166,14 @@ extern const Control<float> Lux;
 extern const Control<bool> AwbEnable;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AWB_ENABLE
 enum AwbModeEnum {
-	AwbAuto = 0,
-	AwbIncandescent = 1,
-	AwbTungsten = 2,
-	AwbFluorescent = 3,
-	AwbIndoor = 4,
-	AwbDaylight = 5,
-	AwbCloudy = 6,
-	AwbCustom = 7,
+	AwbModeAuto = 0,
+	AwbModeIncandescent = 1,
+	AwbModeTungsten = 2,
+	AwbModeFluorescent = 3,
+	AwbModeIndoor = 4,
+	AwbModeDaylight = 5,
+	AwbModeCloudy = 6,
+	AwbModeCustom = 7,
 };
 extern const std::array<const ControlValue, 8> AwbModeValues;
 extern const std::map<std::string, int32_t> AwbModeNameValueMap;
@@ -181,19 +181,19 @@ extern const Control<int32_t> AwbMode;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AWB_MODE
 extern const Control<bool> AwbLocked;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AWB_LOCKED
-extern const Control<Span<const float, 2>> ColourGains;
+extern const Control<std::span<const float, 2>> ColourGains;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_COLOUR_GAINS
 extern const Control<int32_t> ColourTemperature;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_COLOUR_TEMPERATURE
 extern const Control<float> Saturation;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_SATURATION
-extern const Control<Span<const int32_t, 4>> SensorBlackLevels;
+extern const Control<std::span<const int32_t, 4>> SensorBlackLevels;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_SENSOR_BLACK_LEVELS
 extern const Control<float> Sharpness;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_SHARPNESS
 extern const Control<int32_t> FocusFoM;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_FOCUS_FO_M
-extern const Control<Span<const float, 9>> ColourCorrectionMatrix;
+extern const Control<std::span<const float, 9>> ColourCorrectionMatrix;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_COLOUR_CORRECTION_MATRIX
 extern const Control<Rectangle> ScalerCrop;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_SCALER_CROP
@@ -201,7 +201,7 @@ extern const Control<float> DigitalGain;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_DIGITAL_GAIN
 extern const Control<int64_t> FrameDuration;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_FRAME_DURATION
-extern const Control<Span<const int64_t, 2>> FrameDurationLimits;
+extern const Control<std::span<const int64_t, 2>> FrameDurationLimits;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_FRAME_DURATION_LIMITS
 extern const Control<float> SensorTemperature;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_SENSOR_TEMPERATURE
@@ -241,7 +241,7 @@ extern const std::array<const ControlValue, 2> AfMeteringValues;
 extern const std::map<std::string, int32_t> AfMeteringNameValueMap;
 extern const Control<int32_t> AfMetering;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AF_METERING
-extern const Control<Span<const Rectangle>> AfWindows;
+extern const Control<std::span<const Rectangle>> AfWindows;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AF_WINDOWS
 enum AfTriggerEnum {
 	AfTriggerStart = 0,
@@ -309,11 +309,11 @@ extern const Control<bool> DebugMetadataEnable;
 extern const Control<int64_t> FrameWallClock;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_FRAME_WALL_CLOCK
 enum WdrModeEnum {
-	WdrOff = 0,
-	WdrLinear = 1,
-	WdrPower = 2,
-	WdrExponential = 3,
-	WdrHistogramEqualization = 4,
+	WdrModeOff = 0,
+	WdrModeLinear = 1,
+	WdrModePower = 2,
+	WdrModeExponential = 3,
+	WdrModeHistogramEqualization = 4,
 };
 extern const std::array<const ControlValue, 5> WdrModeValues;
 extern const std::map<std::string, int32_t> WdrModeNameValueMap;
@@ -374,9 +374,9 @@ extern const std::map<std::string, int32_t> NoiseReductionModeNameValueMap;
 extern const Control<int32_t> NoiseReductionMode;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_NOISE_REDUCTION_MODE
 enum ColorCorrectionAberrationModeEnum {
-	ColorCorrectionAberrationOff = 0,
-	ColorCorrectionAberrationFast = 1,
-	ColorCorrectionAberrationHighQuality = 2,
+	ColorCorrectionAberrationModeOff = 0,
+	ColorCorrectionAberrationModeFast = 1,
+	ColorCorrectionAberrationModeHighQuality = 2,
 };
 extern const std::array<const ControlValue, 3> ColorCorrectionAberrationModeValues;
 extern const std::map<std::string, int32_t> ColorCorrectionAberrationModeNameValueMap;
@@ -385,8 +385,8 @@ extern const Control<int32_t> ColorCorrectionAberrationMode;
 enum AwbStateEnum {
 	AwbStateInactive = 0,
 	AwbStateSearching = 1,
-	AwbConverged = 2,
-	AwbLocked = 3,
+	AwbStateConverged = 2,
+	AwbStateLocked = 3,
 };
 extern const std::array<const ControlValue, 4> AwbStateValues;
 extern const std::map<std::string, int32_t> AwbStateNameValueMap;
@@ -427,13 +427,13 @@ extern const std::array<const ControlValue, 3> FaceDetectModeValues;
 extern const std::map<std::string, int32_t> FaceDetectModeNameValueMap;
 extern const Control<int32_t> FaceDetectMode;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_FACE_DETECT_MODE
-extern const Control<Span<const Rectangle>> FaceDetectFaceRectangles;
+extern const Control<std::span<const Rectangle>> FaceDetectFaceRectangles;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_FACE_DETECT_FACE_RECTANGLES
-extern const Control<Span<const uint8_t>> FaceDetectFaceScores;
+extern const Control<std::span<const uint8_t>> FaceDetectFaceScores;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_FACE_DETECT_FACE_SCORES
-extern const Control<Span<const Point>> FaceDetectFaceLandmarks;
+extern const Control<std::span<const Point>> FaceDetectFaceLandmarks;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_FACE_DETECT_FACE_LANDMARKS
-extern const Control<Span<const int32_t>> FaceDetectFaceIds;
+extern const Control<std::span<const int32_t>> FaceDetectFaceIds;
 #define LIBCAMERA_HAS_DRAFT_VENDOR_CONTROLS_FACE_DETECT_FACE_IDS
 
 } /* namespace draft */

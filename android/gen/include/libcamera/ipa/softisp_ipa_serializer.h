@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm data serializer for soft
+ * Image Processing Algorithm data serializer for softisp
  *
  * This file is auto-generated. Do not edit.
  */

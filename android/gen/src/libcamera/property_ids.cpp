@@ -26,15 +26,15 @@ namespace properties {
  * \enum LocationEnum
  * \brief Supported Location values
  *
- * \var CameraLocationFront
+ * \var LocationFront
  * \brief The camera is mounted on the front side of the device, facing the
  * user
  *
- * \var CameraLocationBack
+ * \var LocationBack
  * \brief The camera is mounted on the back side of the device, facing away
  * from the user
  *
- * \var CameraLocationExternal
+ * \var LocationExternal
  * \brief The camera is attached to the device in a way that allows it to
  * be moved freely
  */
@@ -452,14 +452,28 @@ namespace properties {
  */
 
 /**
- * \var PixelArraySize
- * \brief The camera sensor pixel array readable area vertical and horizontal
- * sizes, in pixels.
+ * \var PixelArrayArea
+ * \brief The camera sensor pixel array area, in pixels.
  *
- * The PixelArraySize property defines the size in pixel units of the
- * readable part of full pixel array matrix, including optical black
+ * The PixelArrayArea property defines the size in pixel units of the full
+ * pixel array matrix including readable and non-readable pixels. The top
+ * left corner of this rectangle is always at (0,0). For the largest
+ * readable area \see PixelArrayReadableArea.
+ *
+ * All other properties that describe portions of the pixel array such as
+ * PixelArrayActiveAreas and PixelArrayReadableArea are defined relative to
+ * this rectangle.
+ */
+
+/**
+ * \var PixelArrayReadableArea
+ * \brief The camera sensor pixel array readable area.
+ *
+ * The PixelArrayReadableArea property defines the rectangle in pixel units
+ * of the readable part of full pixel array matrix, including optical black
  * pixels used for calibration, pixels which are not considered valid for
- * capture and active pixels containing valid image data.
+ * capture and active pixels containing valid image data. It is defined
+ * relative to the PixelArrayArea rectangle.
  *
  * The property describes the maximum size of the raw data captured by the
  * camera, which might not correspond to the physical size of the sensor
@@ -468,23 +482,25 @@ namespace properties {
  *
  * For example, let's consider a pixel array matrix assembled as follows
  *
- *      +--------------------------------------------------+
- *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
- *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
+ *                   PixelArrayArea.width
+ *      /--------------------------------------------------/
+ *      +--------------------------------------------------+ /
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx| |
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| | PixelArrayArea.height
  *      ...          ...           ...      ...          ...
  *
  *      ...          ...           ...      ...          ...
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx|
- *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
- *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
- *      +--------------------------------------------------+
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx| |
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx| |
+ *      +--------------------------------------------------+ /
  *
  * starting with two lines of non-readable pixels (x), followed by N lines
  * of readable data (D) surrounded by two columns of non-readable pixels on
@@ -493,128 +509,31 @@ namespace properties {
  * sizes of the largest possible buffer of raw data that can be presented
  * to applications.
  *
- *                      PixelArraySize.width
- *        /----------------------------------------------/
- *        +----------------------------------------------+ /
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| | PixelArraySize.height
- *        ...        ...           ...      ...        ...
- *        ...        ...           ...      ...        ...
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        |DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD| |
- *        +----------------------------------------------+ /
+ *                   PixelArrayReadableArea.width
+ *         /--------------------------------------------/
+ *         PixelArrayReadableArea.x
+ *      +--o-----------------------------------------------+
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
+ *      oxxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| / PixelArrayReadableArea.y
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| | PixelArrayReadableArea.height
+ *      ...          ...           ...      ...          ...
  *
- * This defines a rectangle whose top-left corner is placed in position (0,
- * 0) and whose vertical and horizontal sizes are defined by this property.
- * All other rectangles that describe portions of the pixel array, such as
- * the optical black pixels rectangles and active pixel areas, are defined
- * relatively to this rectangle.
+ *      ...          ...           ...      ...          ...
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| |
+ *      |xxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxx| /
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
+ *      |xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|
+ *      +--------------------------------------------------+
  *
  * All the coordinates are expressed relative to the default sensor readout
  * direction, without any transformation (such as horizontal and vertical
  * flipping) applied. When mapping them to the raw pixel buffer,
  * applications shall take any configured transformation into account.
- *
- * \todo Rename this property to Size once we will have property
- *       categories (i.e. Properties::PixelArray::Size)
- */
-
-/**
- * \var PixelArrayOpticalBlackRectangles
- * \brief The pixel array region(s) which contain optical black pixels
- * considered valid for calibration purposes.
- *
- * This property describes the position and size of optical black pixel
- * regions in the raw data buffer as stored in memory, which might differ
- * from their actual physical location in the pixel array matrix.
- *
- * It is important to note, in fact, that camera sensors might
- * automatically reorder or skip portions of their pixels array matrix when
- * transmitting data to the receiver. For instance, a sensor may merge the
- * top and bottom optical black rectangles into a single rectangle,
- * transmitted at the beginning of the frame.
- *
- * The pixel array contains several areas with different purposes,
- * interleaved by lines and columns which are said not to be valid for
- * capturing purposes. Invalid lines and columns are defined as invalid as
- * they could be positioned too close to the chip margins or to the optical
- * black shielding placed on top of optical black pixels.
- *
- *                      PixelArraySize.width
- *        /----------------------------------------------/
- *           x1                                       x2
- *        +--o---------------------------------------o---+ /
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *     y1 oIIOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOII| |
- *        |IIOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOII| |
- *        |IIOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOII| |
- *     y2 oIIOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOII| |
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *     y3 |IIOOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOOII| |
- *        |IIOOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOOII| | PixelArraySize.height
- *        |IIOOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOOII| |
- *        ...          ...           ...     ...       ...
- *        ...          ...           ...     ...       ...
- *     y4 |IIOOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOOII| |
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *        |IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII| |
- *        +----------------------------------------------+ /
- *
- * The readable pixel array matrix is composed by
- * 2 invalid lines (I)
- * 4 lines of valid optical black pixels (O)
- * 2 invalid lines (I)
- * n lines of valid pixel data (P)
- * 2 invalid lines (I)
- *
- * And the position of the optical black pixel rectangles is defined by
- *
- *     PixelArrayOpticalBlackRectangles = {
- *        { x1, y1, x2 - x1 + 1, y2 - y1 + 1 },
- *        { x1, y3, 2, y4 - y3 + 1 },
- *        { x2, y3, 2, y4 - y3 + 1 },
- *     };
- *
- * If the camera, when capturing the full pixel array matrix, automatically
- * skips the invalid lines and columns, producing the following data
- * buffer, when captured to memory
- *
- *                      PixelArraySize.width
- *        /----------------------------------------------/
- *                                                    x1
- *        +--------------------------------------------o-+ /
- *        |OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO| |
- *        |OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO| |
- *        |OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO| |
- *        |OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO| |
- *     y1 oOOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOO| |
- *        |OOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOO| |
- *        |OOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOO| | PixelArraySize.height
- *        ...       ...          ...       ...         ... |
- *        ...       ...          ...       ...         ... |
- *        |OOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOO| |
- *        |OOPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPOO| |
- *        +----------------------------------------------+ /
- *
- * then the invalid lines and columns should not be reported as part of the
- * PixelArraySize property in first place.
- *
- * In this case, the position of the black pixel rectangles will be
- *
- *     PixelArrayOpticalBlackRectangles = {
- *        { 0, 0, y1 + 1, PixelArraySize[0] },
- *        { 0, y1, 2, PixelArraySize[1] - y1 + 1 },
- *        { x1, y1, 2, PixelArraySize[1] - y1 + 1 },
- *     };
- *
- * \todo Rename this property to Size once we will have property
- *       categories (i.e. Properties::PixelArray::OpticalBlackRectangles)
  */
 
 /**
@@ -626,7 +545,7 @@ namespace properties {
  * This property describes an arbitrary number of overlapping rectangles,
  * with each rectangle representing the maximum image size that the camera
  * sensor can produce for a particular aspect ratio. They are defined
- * relatively to the PixelArraySize rectangle.
+ * relative to the PixelArrayArea rectangle.
  *
  * When multiple rectangles are reported, they shall be ordered from the
  * tallest to the shortest.
@@ -638,13 +557,13 @@ namespace properties {
  * and/or applying pixel sub-sampling techniques such as pixel skipping or
  * binning.
  *
- *            PixelArraySize.width
+ *            PixelArrayArea.width
  *             /----------------/
  *               x1          x2
  *     (0,0)-> +-o------------o-+  /
  *          y1 o +------------+ |  |
  *             | |////////////| |  |
- *             | |////////////| |  | PixelArraySize.height
+ *             | |////////////| |  | PixelArrayArea.height
  *             | |////////////| |  |
  *          y2 o +------------+ |  |
  *             +----------------+  /
@@ -658,14 +577,14 @@ namespace properties {
  * resolutions will report several overlapping rectangles, one for each
  * natively supported resolution.
  *
- *              PixelArraySize.width
+ *              PixelArrayArea.width
  *             /------------------/
  *               x1  x2    x3  x4
  *     (0,0)-> +o---o------o---o+  /
  *          y1 o    +------+    |  |
  *             |    |//////|    |  |
  *          y2 o+---+------+---+|  |
- *             ||///|//////|///||  | PixelArraySize.height
+ *             ||///|//////|///||  | PixelArrayArea.height
  *          y3 o+---+------+---+|  |
  *             |    |//////|    |  |
  *          y4 o    +------+    |  |
@@ -743,23 +662,23 @@ namespace draft {
  * \enum ColorFilterArrangementEnum
  * \brief Supported ColorFilterArrangement values
  *
- * \var RGGB
+ * \var ColorFilterArrangementRGGB
  * \brief RGGB Bayer pattern
  *
- * \var GRBG
+ * \var ColorFilterArrangementGRBG
  * \brief GRBG Bayer pattern
  *
- * \var GBRG
+ * \var ColorFilterArrangementGBRG
  * \brief GBRG Bayer pattern
  *
- * \var BGGR
+ * \var ColorFilterArrangementBGGR
  * \brief BGGR Bayer pattern
  *
- * \var RGB
+ * \var ColorFilterArrangementRGB
  * \brief Sensor is not Bayer; output has 3 16-bit values for each pixel,
  * instead of just 1 16-bit value per pixel.
  *
- * \var MONO
+ * \var ColorFilterArrangementMONO
  * \brief Sensor is not Bayer; output consists of a single colour channel.
  */
 
@@ -790,14 +709,14 @@ namespace draft {
  */
 
 extern const std::array<const ControlValue, 3> LocationValues = {
-	static_cast<int32_t>(CameraLocationFront),
-	static_cast<int32_t>(CameraLocationBack),
-	static_cast<int32_t>(CameraLocationExternal),
+	static_cast<int32_t>(LocationFront),
+	static_cast<int32_t>(LocationBack),
+	static_cast<int32_t>(LocationExternal),
 };
 extern const std::map<std::string, int32_t> LocationNameValueMap = {
-	{ "CameraLocationFront", CameraLocationFront },
-	{ "CameraLocationBack", CameraLocationBack },
-	{ "CameraLocationExternal", CameraLocationExternal },
+	{ "Front", LocationFront },
+	{ "Back", LocationBack },
+	{ "External", LocationExternal },
 };
 extern const Control<int32_t> Location(LOCATION, "Location", "libcamera", ControlId::Direction::Out, LocationNameValueMap);
 
@@ -807,17 +726,17 @@ extern const Control<std::string_view> Model(MODEL, "Model", "libcamera", Contro
 
 extern const Control<Size> UnitCellSize(UNIT_CELL_SIZE, "UnitCellSize", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Size> PixelArraySize(PIXEL_ARRAY_SIZE, "PixelArraySize", "libcamera", ControlId::Direction::Out);
+extern const Control<Rectangle> PixelArrayArea(PIXEL_ARRAY_AREA, "PixelArrayArea", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const Rectangle>> PixelArrayOpticalBlackRectangles(PIXEL_ARRAY_OPTICAL_BLACK_RECTANGLES, "PixelArrayOpticalBlackRectangles", "libcamera", ControlId::Direction::Out);
+extern const Control<Rectangle> PixelArrayReadableArea(PIXEL_ARRAY_READABLE_AREA, "PixelArrayReadableArea", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const Rectangle>> PixelArrayActiveAreas(PIXEL_ARRAY_ACTIVE_AREAS, "PixelArrayActiveAreas", "libcamera", ControlId::Direction::Out);
+extern const Control<std::span<const Rectangle>> PixelArrayActiveAreas(PIXEL_ARRAY_ACTIVE_AREAS, "PixelArrayActiveAreas", "libcamera", ControlId::Direction::Out);
 
 extern const Control<Rectangle> ScalerCropMaximum(SCALER_CROP_MAXIMUM, "ScalerCropMaximum", "libcamera", ControlId::Direction::Out);
 
 extern const Control<float> SensorSensitivity(SENSOR_SENSITIVITY, "SensorSensitivity", "libcamera", ControlId::Direction::Out);
 
-extern const Control<Span<const int64_t>> SystemDevices(SYSTEM_DEVICES, "SystemDevices", "libcamera", ControlId::Direction::Out);
+extern const Control<std::span<const int64_t>> SystemDevices(SYSTEM_DEVICES, "SystemDevices", "libcamera", ControlId::Direction::Out);
 
 extern const Control<std::string_view> PipelineHandler(PIPELINE_HANDLER, "PipelineHandler", "libcamera", ControlId::Direction::Out);
 
@@ -826,20 +745,20 @@ extern const Control<std::string_view> PipelineHandler(PIPELINE_HANDLER, "Pipeli
 namespace draft {
 
 extern const std::array<const ControlValue, 6> ColorFilterArrangementValues = {
-	static_cast<int32_t>(RGGB),
-	static_cast<int32_t>(GRBG),
-	static_cast<int32_t>(GBRG),
-	static_cast<int32_t>(BGGR),
-	static_cast<int32_t>(RGB),
-	static_cast<int32_t>(MONO),
+	static_cast<int32_t>(ColorFilterArrangementRGGB),
+	static_cast<int32_t>(ColorFilterArrangementGRBG),
+	static_cast<int32_t>(ColorFilterArrangementGBRG),
+	static_cast<int32_t>(ColorFilterArrangementBGGR),
+	static_cast<int32_t>(ColorFilterArrangementRGB),
+	static_cast<int32_t>(ColorFilterArrangementMONO),
 };
 extern const std::map<std::string, int32_t> ColorFilterArrangementNameValueMap = {
-	{ "RGGB", RGGB },
-	{ "GRBG", GRBG },
-	{ "GBRG", GBRG },
-	{ "BGGR", BGGR },
-	{ "RGB", RGB },
-	{ "MONO", MONO },
+	{ "RGGB", ColorFilterArrangementRGGB },
+	{ "GRBG", ColorFilterArrangementGRBG },
+	{ "GBRG", ColorFilterArrangementGBRG },
+	{ "BGGR", ColorFilterArrangementBGGR },
+	{ "RGB", ColorFilterArrangementRGB },
+	{ "MONO", ColorFilterArrangementMONO },
 };
 extern const Control<int32_t> ColorFilterArrangement(COLOR_FILTER_ARRANGEMENT, "ColorFilterArrangement", "draft", ControlId::Direction::Out, ColorFilterArrangementNameValueMap);
 
@@ -857,8 +776,8 @@ extern const ControlIdMap properties {
 	{ ROTATION, &Rotation },
 	{ MODEL, &Model },
 	{ UNIT_CELL_SIZE, &UnitCellSize },
-	{ PIXEL_ARRAY_SIZE, &PixelArraySize },
-	{ PIXEL_ARRAY_OPTICAL_BLACK_RECTANGLES, &PixelArrayOpticalBlackRectangles },
+	{ PIXEL_ARRAY_AREA, &PixelArrayArea },
+	{ PIXEL_ARRAY_READABLE_AREA, &PixelArrayReadableArea },
 	{ PIXEL_ARRAY_ACTIVE_AREAS, &PixelArrayActiveAreas },
 	{ SCALER_CROP_MAXIMUM, &ScalerCropMaximum },
 	{ SENSOR_SENSITIVITY, &SensorSensitivity },

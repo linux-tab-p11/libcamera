@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm proxy worker for soft
+ * Image Processing Algorithm proxy worker for softisp
  *
  * This file is auto-generated. Do not edit.
  */
@@ -15,7 +15,7 @@
 
 #include <libcamera/ipa/ipa_interface.h>
 #include <libcamera/ipa/softisp_ipa_interface.h>
-#include <libcamera/ipa/soft_ipa_serializer.h>
+#include <libcamera/ipa/softisp_ipa_serializer.h>
 #include <libcamera/logging.h>
 
 #include <libcamera/base/event_dispatcher.h>
@@ -34,43 +34,43 @@
 
 using namespace libcamera;
 
-LOG_DEFINE_CATEGORY(IPAProxySoftWorker)
+LOG_DEFINE_CATEGORY(IPAProxySoftIspWorker)
 using namespace ipa;
-using namespace soft;
+using namespace softisp;
 
 
-class IPAProxySoftWorker
+class IPAProxySoftIspWorker
 {
 public:
-	IPAProxySoftWorker()
+	IPAProxySoftIspWorker()
 		: ipa_(nullptr),
 		  controlSerializer_(ControlSerializer::Role::Worker),
 		  exit_(false) {}
 
-	~IPAProxySoftWorker() {}
+	~IPAProxySoftIspWorker() {}
 
 	void readyRead()
 	{
 		IPCUnixSocket::Payload _message;
 		int _retRecv = socket_.receive(&_message);
 		if (_retRecv) {
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Receive message failed: " << _retRecv;
 			return;
 		}
 
 		IPCMessage _ipcMessage(_message);
 
-		_SoftCmd _cmd = static_cast<_SoftCmd>(_ipcMessage.header().cmd);
+		_SoftIspCmd _cmd = static_cast<_SoftIspCmd>(_ipcMessage.header().cmd);
 
 		switch (_cmd) {
-		case _SoftCmd::Exit: {
+		case _SoftIspCmd::Exit: {
 			exit_ = true;
 			break;
 		}
 
 
-		case _SoftCmd::Init: {
+		case _SoftIspCmd::Init: {
 		                
                 	[[maybe_unused]] const size_t settingsBufSize = readPOD<uint32_t>(_ipcMessage.data(), 0);
                 	[[maybe_unused]] const size_t fdStatsBufSize = readPOD<uint32_t>(_ipcMessage.data(), 4);
@@ -124,7 +124,9 @@ public:
 
 			bool ccmEnabled;
 
-			int32_t _callRet =ipa_->init(settings, fdStats, fdParams, sensorInfo, sensorControls, &ipaControls, &ccmEnabled);
+			bool lscEnabled;
+
+			int32_t _callRet =ipa_->init(settings, fdStats, fdParams, sensorInfo, sensorControls, &ipaControls, &ccmEnabled, &lscEnabled);
 
 			IPCMessage::Header header = { _ipcMessage.header().cmd, _ipcMessage.header().cookie };
 			IPCMessage _response(header);
@@ -139,20 +141,25 @@ public:
                 	std::vector<uint8_t> ccmEnabledBuf;
                 	std::tie(ccmEnabledBuf, std::ignore) =
                 		IPADataSerializer<bool>::serialize(ccmEnabled);
+                	std::vector<uint8_t> lscEnabledBuf;
+                	std::tie(lscEnabledBuf, std::ignore) =
+                		IPADataSerializer<bool>::serialize(lscEnabled);
                 	appendPOD<uint32_t>(_response.data(), ipaControlsBuf.size());
                 	appendPOD<uint32_t>(_response.data(), ccmEnabledBuf.size());
+                	appendPOD<uint32_t>(_response.data(), lscEnabledBuf.size());
                 	_response.data().insert(_response.data().end(), ipaControlsBuf.begin(), ipaControlsBuf.end());
                 	_response.data().insert(_response.data().end(), ccmEnabledBuf.begin(), ccmEnabledBuf.end());
+                	_response.data().insert(_response.data().end(), lscEnabledBuf.begin(), lscEnabledBuf.end());
 			int _ret = socket_.send(_response.payload());
 			if (_ret < 0) {
-				LOG(IPAProxySoftWorker, Error)
+				LOG(IPAProxySoftIspWorker, Error)
 					<< "Reply to init() failed: " << _ret;
 			}
-			LOG(IPAProxySoftWorker, Debug) << "Done replying to init()";
+			LOG(IPAProxySoftIspWorker, Debug) << "Done replying to init()";
 			break;
 		}
 
-		case _SoftCmd::Start: {
+		case _SoftIspCmd::Start: {
 		                
 
 
@@ -169,14 +176,14 @@ public:
 		                
 			int _ret = socket_.send(_response.payload());
 			if (_ret < 0) {
-				LOG(IPAProxySoftWorker, Error)
+				LOG(IPAProxySoftIspWorker, Error)
 					<< "Reply to start() failed: " << _ret;
 			}
-			LOG(IPAProxySoftWorker, Debug) << "Done replying to start()";
+			LOG(IPAProxySoftIspWorker, Debug) << "Done replying to start()";
 			break;
 		}
 
-		case _SoftCmd::Stop: {
+		case _SoftIspCmd::Stop: {
 		                
 
 
@@ -188,14 +195,14 @@ ipa_->stop();
 		                
 			int _ret = socket_.send(_response.payload());
 			if (_ret < 0) {
-				LOG(IPAProxySoftWorker, Error)
+				LOG(IPAProxySoftIspWorker, Error)
 					<< "Reply to stop() failed: " << _ret;
 			}
-			LOG(IPAProxySoftWorker, Debug) << "Done replying to stop()";
+			LOG(IPAProxySoftIspWorker, Debug) << "Done replying to stop()";
 			break;
 		}
 
-		case _SoftCmd::Configure: {
+		case _SoftIspCmd::Configure: {
 			controlSerializer_.reset();
 		                
 
@@ -209,7 +216,9 @@ ipa_->stop();
                         	&controlSerializer_);
 
 
-			int32_t _callRet =ipa_->configure(configInfo);
+			ControlInfoMap ipaControls;
+
+			int32_t _callRet =ipa_->configure(configInfo, &ipaControls);
 
 			IPCMessage::Header header = { _ipcMessage.header().cmd, _ipcMessage.header().cookie };
 			IPCMessage _response(header);
@@ -218,16 +227,20 @@ ipa_->stop();
 				IPADataSerializer<int32_t>::serialize(_callRet);
 			_response.data().insert(_response.data().end(), _callRetBuf.cbegin(), _callRetBuf.cend());
 		                
+                	std::vector<uint8_t> ipaControlsBuf;
+                	std::tie(ipaControlsBuf, std::ignore) =
+                		IPADataSerializer<libcamera::ControlInfoMap>::serialize(ipaControls, &controlSerializer_);
+                	_response.data().insert(_response.data().end(), ipaControlsBuf.begin(), ipaControlsBuf.end());
 			int _ret = socket_.send(_response.payload());
 			if (_ret < 0) {
-				LOG(IPAProxySoftWorker, Error)
+				LOG(IPAProxySoftIspWorker, Error)
 					<< "Reply to configure() failed: " << _ret;
 			}
-			LOG(IPAProxySoftWorker, Debug) << "Done replying to configure()";
+			LOG(IPAProxySoftIspWorker, Debug) << "Done replying to configure()";
 			break;
 		}
 
-		case _SoftCmd::QueueRequest: {
+		case _SoftIspCmd::QueueRequest: {
 		                
                 	[[maybe_unused]] const size_t frameBufSize = readPOD<uint32_t>(_ipcMessage.data(), 0);
                 	[[maybe_unused]] const size_t sensorControlsBufSize = readPOD<uint32_t>(_ipcMessage.data(), 4);
@@ -252,7 +265,7 @@ ipa_->queueRequest(frame, sensorControls);
 			break;
 		}
 
-		case _SoftCmd::ComputeParams: {
+		case _SoftIspCmd::ComputeParams: {
 		                
 
                 	const size_t frameStart = 0;
@@ -268,7 +281,7 @@ ipa_->computeParams(frame);
 			break;
 		}
 
-		case _SoftCmd::ProcessStats: {
+		case _SoftIspCmd::ProcessStats: {
 		                
                 	[[maybe_unused]] const size_t frameBufSize = readPOD<uint32_t>(_ipcMessage.data(), 0);
                 	[[maybe_unused]] const size_t bufferIdBufSize = readPOD<uint32_t>(_ipcMessage.data(), 4);
@@ -301,30 +314,30 @@ ipa_->processStats(frame, bufferId, sensorControls);
 		}
 
 		default:
-			LOG(IPAProxySoftWorker, Error) << "Unknown command " << _ipcMessage.header().cmd;
+			LOG(IPAProxySoftIspWorker, Error) << "Unknown command " << _ipcMessage.header().cmd;
 		}
 	}
 
 	int init(std::unique_ptr<IPAModule> &ipam, UniqueFD socketfd)
 	{
 		if (socket_.bind(std::move(socketfd)) < 0) {
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "IPC socket binding failed";
 			return EXIT_FAILURE;
 		}
-		socket_.readyRead.connect(this, &IPAProxySoftWorker::readyRead);
+		socket_.readyRead.connect(this, &IPAProxySoftIspWorker::readyRead);
 
 		ipa_ = dynamic_cast<IPASoftIspInterface *>(ipam->createInterface());
 		if (!ipa_) {
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Failed to create IPA interface instance";
 			return EXIT_FAILURE;
 		}
 
-		ipa_->setSensorControls.connect(this, &IPAProxySoftWorker::setSensorControls);
-		ipa_->paramsComputed.connect(this, &IPAProxySoftWorker::paramsComputed);
-		ipa_->setLensControls.connect(this, &IPAProxySoftWorker::setLensControls);
-		ipa_->metadataReady.connect(this, &IPAProxySoftWorker::metadataReady);
+		ipa_->setSensorControls.connect(this, &IPAProxySoftIspWorker::setSensorControls);
+		ipa_->paramsComputed.connect(this, &IPAProxySoftIspWorker::paramsComputed);
+		ipa_->setLensControls.connect(this, &IPAProxySoftIspWorker::setLensControls);
+		ipa_->metadataReady.connect(this, &IPAProxySoftIspWorker::metadataReady);
 		return 0;
 	}
 
@@ -348,7 +361,7 @@ private:
         	const ControlList &sensorControls)
 	{
 		IPCMessage::Header header = {
-			static_cast<uint32_t>(_SoftEventCmd::SetSensorControls),
+			static_cast<uint32_t>(_SoftIspEventCmd::SetSensorControls),
 			0
 		};
 		IPCMessage _message(header);
@@ -361,17 +374,17 @@ private:
 
 		int _ret = socket_.send(_message.payload());
 		if (_ret < 0)
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Sending event setSensorControls() failed: " << _ret;
 
-		LOG(IPAProxySoftWorker, Debug) << "setSensorControls done";
+		LOG(IPAProxySoftIspWorker, Debug) << "setSensorControls done";
 	}
 
         void paramsComputed(
         	const uint32_t frame)
 	{
 		IPCMessage::Header header = {
-			static_cast<uint32_t>(_SoftEventCmd::ParamsComputed),
+			static_cast<uint32_t>(_SoftIspEventCmd::ParamsComputed),
 			0
 		};
 		IPCMessage _message(header);
@@ -384,17 +397,17 @@ private:
 
 		int _ret = socket_.send(_message.payload());
 		if (_ret < 0)
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Sending event paramsComputed() failed: " << _ret;
 
-		LOG(IPAProxySoftWorker, Debug) << "paramsComputed done";
+		LOG(IPAProxySoftIspWorker, Debug) << "paramsComputed done";
 	}
 
         void setLensControls(
         	const ControlList &lensControls)
 	{
 		IPCMessage::Header header = {
-			static_cast<uint32_t>(_SoftEventCmd::SetLensControls),
+			static_cast<uint32_t>(_SoftIspEventCmd::SetLensControls),
 			0
 		};
 		IPCMessage _message(header);
@@ -407,10 +420,10 @@ private:
 
 		int _ret = socket_.send(_message.payload());
 		if (_ret < 0)
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Sending event setLensControls() failed: " << _ret;
 
-		LOG(IPAProxySoftWorker, Debug) << "setLensControls done";
+		LOG(IPAProxySoftIspWorker, Debug) << "setLensControls done";
 	}
 
         void metadataReady(
@@ -418,7 +431,7 @@ private:
         	const ControlList &metadata)
 	{
 		IPCMessage::Header header = {
-			static_cast<uint32_t>(_SoftEventCmd::MetadataReady),
+			static_cast<uint32_t>(_SoftIspEventCmd::MetadataReady),
 			0
 		};
 		IPCMessage _message(header);
@@ -437,10 +450,10 @@ private:
 
 		int _ret = socket_.send(_message.payload());
 		if (_ret < 0)
-			LOG(IPAProxySoftWorker, Error)
+			LOG(IPAProxySoftIspWorker, Error)
 				<< "Sending event metadataReady() failed: " << _ret;
 
-		LOG(IPAProxySoftWorker, Debug) << "metadataReady done";
+		LOG(IPAProxySoftIspWorker, Debug) << "metadataReady done";
 	}
 
 
@@ -462,20 +475,20 @@ int main(int argc, char **argv)
 #endif
 
 	if (argc < 3) {
-		LOG(IPAProxySoftWorker, Error)
+		LOG(IPAProxySoftIspWorker, Error)
 			<< "Tried to start worker with no args: "
 			<< "expected <path to IPA so> <fd to bind unix socket>";
 		return EXIT_FAILURE;
 	}
 
 	UniqueFD fd(std::stoi(argv[2]));
-	LOG(IPAProxySoftWorker, Info)
+	LOG(IPAProxySoftIspWorker, Info)
 		<< "Starting worker for IPA module " << argv[1]
 		<< " with IPC fd = " << fd.get();
 
 	std::unique_ptr<IPAModule> ipam = std::make_unique<IPAModule>(argv[1]);
 	if (!ipam->isValid() || !ipam->load()) {
-		LOG(IPAProxySoftWorker, Error)
+		LOG(IPAProxySoftIspWorker, Error)
 			<< "IPAModule " << argv[1] << " isn't valid";
 		return EXIT_FAILURE;
 	}
@@ -488,19 +501,19 @@ int main(int argc, char **argv)
 	 */
 	if (setpgid(0, 0) < 0) {
 		int err = errno;
-		LOG(IPAProxySoftWorker, Warning)
+		LOG(IPAProxySoftIspWorker, Warning)
 			<< "Failed to set new gid: " << strerror(err);
 	}
 
-	IPAProxySoftWorker proxyWorker;
+	IPAProxySoftIspWorker proxyWorker;
 	int ret = proxyWorker.init(ipam, std::move(fd));
 	if (ret < 0) {
-		LOG(IPAProxySoftWorker, Error)
+		LOG(IPAProxySoftIspWorker, Error)
 			<< "Failed to initialize proxy worker";
 		return ret;
 	}
 
-	LOG(IPAProxySoftWorker, Debug) << "Proxy worker successfully initialized";
+	LOG(IPAProxySoftIspWorker, Debug) << "Proxy worker successfully initialized";
 
 	proxyWorker.run();
 

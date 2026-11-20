@@ -37,38 +37,41 @@ public:
 		typename T1 = std::string,
 		typename T2 = uint32_t,
 		typename T3 = uint32_t,
-		typename T4 = Size,
+		typename T4 = Rectangle,
 		typename T5 = Rectangle,
-		typename T6 = Size,
-		typename T7 = uint64_t,
-		typename T8 = uint32_t,
+		typename T6 = Rectangle,
+		typename T7 = Size,
+		typename T8 = uint64_t,
 		typename T9 = uint32_t,
 		typename T10 = uint32_t,
 		typename T11 = uint32_t,
+		typename T12 = uint32_t,
 		std::enable_if_t<std::is_convertible_v<T1&&, std::string>> * = nullptr,
 		std::enable_if_t<std::is_convertible_v<T2&&, uint32_t>> * = nullptr,
 		std::enable_if_t<std::is_convertible_v<T3&&, uint32_t>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T4&&, Size>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T4&&, Rectangle>> * = nullptr,
 		std::enable_if_t<std::is_convertible_v<T5&&, Rectangle>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T6&&, Size>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T7&&, uint64_t>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T8&&, uint32_t>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T6&&, Rectangle>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T7&&, Size>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T8&&, uint64_t>> * = nullptr,
 		std::enable_if_t<std::is_convertible_v<T9&&, uint32_t>> * = nullptr,
 		std::enable_if_t<std::is_convertible_v<T10&&, uint32_t>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T11&&, uint32_t>> * = nullptr
+		std::enable_if_t<std::is_convertible_v<T11&&, uint32_t>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T12&&, uint32_t>> * = nullptr
 	>
-	IPACameraSensorInfo(T1 &&_model, T2 &&_bitsPerPixel, T3 &&_cfaPattern, T4 &&_activeAreaSize, T5 &&_analogCrop, T6 &&_outputSize, T7 &&_pixelRate, T8 &&_minLineLength, T9 &&_maxLineLength, T10 &&_minFrameLength, T11 &&_maxFrameLength)
+	IPACameraSensorInfo(T1 &&_model, T2 &&_bitsPerPixel, T3 &&_cfaPattern, T4 &&_pixelArrayArea, T5 &&_activeArea, T6 &&_analogCrop, T7 &&_outputSize, T8 &&_pixelRate, T9 &&_minLineLength, T10 &&_maxLineLength, T11 &&_minFrameLength, T12 &&_maxFrameLength)
 		: model(std::forward<T1>(_model))
 		, bitsPerPixel(std::forward<T2>(_bitsPerPixel))
 		, cfaPattern(std::forward<T3>(_cfaPattern))
-		, activeAreaSize(std::forward<T4>(_activeAreaSize))
-		, analogCrop(std::forward<T5>(_analogCrop))
-		, outputSize(std::forward<T6>(_outputSize))
-		, pixelRate(std::forward<T7>(_pixelRate))
-		, minLineLength(std::forward<T8>(_minLineLength))
-		, maxLineLength(std::forward<T9>(_maxLineLength))
-		, minFrameLength(std::forward<T10>(_minFrameLength))
-		, maxFrameLength(std::forward<T11>(_maxFrameLength))
+		, pixelArrayArea(std::forward<T4>(_pixelArrayArea))
+		, activeArea(std::forward<T5>(_activeArea))
+		, analogCrop(std::forward<T6>(_analogCrop))
+		, outputSize(std::forward<T7>(_outputSize))
+		, pixelRate(std::forward<T8>(_pixelRate))
+		, minLineLength(std::forward<T9>(_minLineLength))
+		, maxLineLength(std::forward<T10>(_maxLineLength))
+		, minFrameLength(std::forward<T11>(_minFrameLength))
+		, maxFrameLength(std::forward<T12>(_maxFrameLength))
 	{
 	}
 #endif
@@ -77,7 +80,8 @@ public:
 	std::string model;
 	uint32_t bitsPerPixel{ 0 };
 	uint32_t cfaPattern{ 0 };
-	Size activeAreaSize;
+	Rectangle pixelArrayArea;
+	Rectangle activeArea;
 	Rectangle analogCrop;
 	Size outputSize;
 	uint64_t pixelRate{ 0 };
