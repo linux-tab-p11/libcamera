@@ -83,7 +83,7 @@ LOG_DEFINE_CATEGORY(SoftwareIsp)
  */
 SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
 			 SoftwareIspFlags flags, ControlInfoMap *ipaControls)
-	: ispWorkerThread_("SWIspWorker"),
+	: sensor_(sensor), ispWorkerThread_("SWIspWorker"),
 	  /* clang-format off */
 	  dmaHeap_(DmaBufAllocator::DmaBufAllocatorFlag::UDmaBuf |
 		   DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap |
@@ -296,7 +296,6 @@ uint32_t SoftwareIsp::preferredInputStride(const PixelFormat &inputFormat, const
  */
 int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 			   const std::vector<std::reference_wrapper<const StreamConfiguration>> &outputCfgs,
-			   const ipa::softisp::IPAConfigInfo &configInfo,
 			   ControlInfoMap *ipaControls,
 			   bool debayerEnabled)
 {
@@ -309,6 +308,20 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 			return ret;
 		stats_->setWindow(Rectangle(inputCfg.size));
 	}
+
+	/*
+	 * Sensor mode may have changed, pass up to date linelength and
+	 * pixelrate to the IPA for AGC
+	 */
+	ipa::softisp::IPAConfigInfo configInfo{};
+
+	ret = sensor_->sensorInfo(&configInfo.sensorInfo);
+	if (ret) {
+		LOG(SoftwareIsp, Error) << "Camera sensor information not available";
+		return ret;
+	}
+
+	configInfo.sensorControls = sensor_->controls();
 
 	ret = ipa_->configure(configInfo, ipaControls);
 	if (ret < 0)

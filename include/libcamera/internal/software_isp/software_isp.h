@@ -26,7 +26,6 @@
 #include <libcamera/geometry.h>
 #include <libcamera/pixel_format.h>
 
-#include <libcamera/ipa/softisp_ipa_interface.h>
 #include <libcamera/ipa/softisp_ipa_proxy.h>
 
 #include "libcamera/internal/camera_sensor.h"
@@ -73,7 +72,6 @@ public:
 
 	int configure(const StreamConfiguration &inputCfg,
 		      const std::vector<std::reference_wrapper<const StreamConfiguration>> &outputCfgs,
-		      const ipa::softisp::IPAConfigInfo &configInfo,
 		      ControlInfoMap *ipaControls,
 		      bool debayerEnabled);
 
@@ -109,6 +107,7 @@ private:
 	void outputReady(FrameBuffer *output);
 	std::unique_ptr<Debayer> debayer_;
 	std::shared_ptr<SwStatsCpu> stats_;
+	const CameraSensor *sensor_;
 	Thread ispWorkerThread_;
 	SharedMemObject<DebayerParams> sharedParams_;
 	DebayerParams debayerParams_;
