@@ -142,14 +142,25 @@ int CamssIspRaw::configure(const StreamConfiguration &inputCfg,
 			   const StreamConfiguration &outputCfg,
 			   ControlInfoMap *ispControls)
 {
-	ipa::softisp::IPAConfigInfo configInfo;
-	configInfo.sensorControls = sensor_->controls();
-
 	if (inputCfg.pixelFormat != outputCfg.pixelFormat ||
 	    inputCfg.size != outputCfg.size)
 		return -EINVAL;
 
-	int ret = ipa_->configure(configInfo, ispControls);
+	/*
+	 * Sensor mode may have changed, pass up to date linelength and
+	 * pixelrate to the IPA for AGC
+	 */
+	ipa::softisp::IPAConfigInfo configInfo{};
+
+	int ret = sensor_->sensorInfo(&configInfo.sensorInfo);
+	if (ret) {
+		LOG(Camss, Error) << "Camera sensor information not available";
+		return ret;
+	}
+
+	configInfo.sensorControls = sensor_->controls();
+
+	ret = ipa_->configure(configInfo, ispControls);
 	if (ret < 0)
 		return ret;
 
