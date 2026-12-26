@@ -106,6 +106,28 @@ struct SwIspStats {
 	 */
 	uint64_t rowSumsTimestamp;
 	/**
+	 * \brief Size of the grid of the tintless statistics
+	 */
+	static constexpr unsigned int kTintlessGridWidth = 32;
+	static constexpr unsigned int kTintlessGridHeight = 24;
+	static constexpr unsigned int kTintlessRegions = kTintlessGridWidth * kTintlessGridHeight;
+	/**
+	 * \brief True if the tintless statistics are valid
+	 */
+	bool tintlessValid;
+	/**
+	 * \brief Means of the colour channels of the regions of a grid over
+	 * the frame, before the lens shading correction, black level included,
+	 * on 8 bits, row-major. A mean of zero marks a region with saturated
+	 * pixels.
+	 */
+	std::array<RGB<float>, kTintlessRegions> tintless;
+	/**
+	 * \brief Centre of the first region and distance between the centres
+	 * of the regions, relative to the frame size
+	 */
+	float tintlessX0, tintlessY0, tintlessStepX, tintlessStepY;
+	/**
 	 * \brief Zones of the phase detection (PD) profiles, over the frame
 	 */
 	static constexpr unsigned int kPdafZonesX = 3;

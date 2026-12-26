@@ -801,7 +801,7 @@ void CamssIspOpe::pdafReady(const CamssPdafFrame &frame)
  * frame: the sums from the Bayer grid of the white balance, in total and by
  * region (regions as blocks, on 8 bits, as the CPU statistics), the
  * histogram from the Bayer histogram, the sharpness from the focus
- * statistics.
+ * statistics, and the tintless grid.
  */
 void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 {
@@ -869,6 +869,49 @@ void CamssIspOpe::applyVfeStats(SwIspStats &stats) const
 		if (luma)
 			stats.sharpness_ = static_cast<uint64_t>(static_cast<double>(sharpness) /
 								 luma * stats.sum_.g());
+	}
+
+	/*
+	 * The tintless grid, before the lens shading correction. Regions with
+	 * more than a few saturated pixels, which the VFE leaves out of the
+	 * sums, have no mean.
+	 */
+	static_assert(CAMSS_STATS_TL_GRID_WIDTH == SwIspStats::kTintlessGridWidth &&
+		      CAMSS_STATS_TL_GRID_HEIGHT == SwIspStats::kTintlessGridHeight);
+	const Size &frameSize = inputCfg_.size;
+	stats.tintlessValid = (vfeStats_->flags & CAMSS_STATS_FL_TL_BG) &&
+			      vfeStats_->tl_region_width && vfeStats_->tl_region_height;
+	if (stats.tintlessValid) {
+		const unsigned int full = vfeStats_->tl_region_width *
+					  vfeStats_->tl_region_height / 4;
+
+		for (unsigned int i = 0; i < SwIspStats::kTintlessRegions; i++) {
+			const camss_stats_bg_region &region = vfeStats_->tl_bg[i];
+			RGB<float> &mean = stats.tintless[i];
+			bool complete = true;
+
+			for (unsigned int c = 0; c < 4; c++)
+				complete &= region.count[c] && region.count[c] * 50 >= full * 49;
+			if (!complete) {
+				mean = RGB<float>({ 0.0f, 0.0f, 0.0f });
+				continue;
+			}
+
+			/* Green of the red lines, green of the blue lines, red, blue */
+			mean = RGB<float>({
+				static_cast<float>(region.sum[2]) / region.count[2],
+				(static_cast<float>(region.sum[0]) / region.count[0] +
+				 static_cast<float>(region.sum[1]) / region.count[1]) / 2,
+				static_cast<float>(region.sum[3]) / region.count[3],
+			});
+		}
+
+		stats.tintlessStepX = static_cast<float>(vfeStats_->tl_region_width) / frameSize.width;
+		stats.tintlessStepY = static_cast<float>(vfeStats_->tl_region_height) / frameSize.height;
+		stats.tintlessX0 = static_cast<float>(vfeStats_->tl_x) / frameSize.width +
+				   stats.tintlessStepX / 2;
+		stats.tintlessY0 = static_cast<float>(vfeStats_->tl_y) / frameSize.height +
+				   stats.tintlessStepY / 2;
 	}
 
 	stats.pdafValid = !pdaf_.empty() && pdaf_.size() <= stats.pdaf.size();
