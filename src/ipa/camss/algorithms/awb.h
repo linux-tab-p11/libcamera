@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <libcamera/controls.h>
 
 #include "libcamera/internal/value_node.h"
@@ -50,7 +52,19 @@ public:
 
 private:
 	CamssAwbStats calculateRgbMeans(IPAContext &context,
-					const SwIspStats *stats) const;
+					const RGB<uint64_t> &sums,
+					uint64_t nPixels) const;
+	void holdGains(bool startup);
+
+	/* Gains of the tuning file, until the first estimate */
+	RGB<double> defaultGains_{ { 1.0, 1.0, 1.0 } };
+	/* Gains and colour temperature of the previous session */
+	std::optional<RGB<double>> lastGains_;
+	unsigned int lastColourTemperature_ = 0;
+
+	unsigned int startupUpdates_ = 0;
+	float greyFraction_ = 0.0f;
+	unsigned int heldUpdates_ = 0;
 
 	/*
 	 * There actually is no Q register format for Camss, but allow the
