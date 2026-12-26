@@ -51,6 +51,24 @@ struct SwIspStats {
 	 */
 	uint64_t sharpness_;
 	/**
+	 * \brief Maximum number of entries in awbRegionSums
+	 */
+	static constexpr unsigned int kAwbRegionsMax = 256;
+	/**
+	 * \brief Sums of the colour channels of the unsaturated regions of the
+	 * white balance grid of a hardware ISP, in the scale of \a sum_, for
+	 * the algorithms that select regions. Empty when awbRegionCount is zero.
+	 */
+	std::array<RGB<uint64_t>, kAwbRegionsMax> awbRegionSums;
+	/**
+	 * \brief Number of pixels of each entry of awbRegionSums
+	 */
+	std::array<uint32_t, kAwbRegionsMax> awbRegionPixels;
+	/**
+	 * \brief Number of valid entries in awbRegionSums
+	 */
+	unsigned int awbRegionCount;
+	/**
 	 * \brief Number of bins in the yHistogram
 	 */
 	static constexpr unsigned int kYHistogramSize = 64;
