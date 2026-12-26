@@ -76,6 +76,7 @@ protected:
 
 public:
 	size_t bytesused() const { return used_; }
+	bool empty() const { return blocks_.empty(); }
 
 protected:
 	std::span<uint8_t> block(uint16_t type, unsigned int blockType,

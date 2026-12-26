@@ -153,6 +153,13 @@ V4L2ParamsBase::V4L2ParamsBase(std::span<uint8_t> data, unsigned int version)
  */
 
 /**
+ * \fn V4L2ParamsBase::empty()
+ * \brief Tell whether no block has been added to the parameters buffer
+ *
+ * \return True if the buffer holds no parameter block
+ */
+
+/**
  * \brief Populate an ISP configuration block a returns a reference to its
  * memory
  * \param[in] type The ISP block identifier enumerated by the IPA module
