@@ -29,8 +29,8 @@ enum {
 	ROTATION = 2,
 	MODEL = 3,
 	UNIT_CELL_SIZE = 4,
-	PIXEL_ARRAY_SIZE = 5,
-	PIXEL_ARRAY_OPTICAL_BLACK_RECTANGLES = 6,
+	PIXEL_ARRAY_AREA = 5,
+	PIXEL_ARRAY_READABLE_AREA = 6,
 	PIXEL_ARRAY_ACTIVE_AREAS = 7,
 	SCALER_CROP_MAXIMUM = 8,
 	SENSOR_SENSITIVITY = 9,
@@ -40,9 +40,9 @@ enum {
 
 
 enum LocationEnum {
-	CameraLocationFront = 0,
-	CameraLocationBack = 1,
-	CameraLocationExternal = 2,
+	LocationFront = 0,
+	LocationBack = 1,
+	LocationExternal = 2,
 };
 extern const std::array<const ControlValue, 3> LocationValues;
 extern const std::map<std::string, int32_t> LocationNameValueMap;
@@ -54,17 +54,17 @@ extern const Control<std::string_view> Model;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_MODEL
 extern const Control<Size> UnitCellSize;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_UNIT_CELL_SIZE
-extern const Control<Size> PixelArraySize;
-#define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIXEL_ARRAY_SIZE
-extern const Control<Span<const Rectangle>> PixelArrayOpticalBlackRectangles;
-#define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIXEL_ARRAY_OPTICAL_BLACK_RECTANGLES
-extern const Control<Span<const Rectangle>> PixelArrayActiveAreas;
+extern const Control<Rectangle> PixelArrayArea;
+#define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIXEL_ARRAY_AREA
+extern const Control<Rectangle> PixelArrayReadableArea;
+#define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIXEL_ARRAY_READABLE_AREA
+extern const Control<std::span<const Rectangle>> PixelArrayActiveAreas;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIXEL_ARRAY_ACTIVE_AREAS
 extern const Control<Rectangle> ScalerCropMaximum;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_SCALER_CROP_MAXIMUM
 extern const Control<float> SensorSensitivity;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_SENSOR_SENSITIVITY
-extern const Control<Span<const int64_t>> SystemDevices;
+extern const Control<std::span<const int64_t>> SystemDevices;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_SYSTEM_DEVICES
 extern const Control<std::string_view> PipelineHandler;
 #define LIBCAMERA_HAS_LIBCAMERA_VENDOR_PROPERTIES_PIPELINE_HANDLER
@@ -80,12 +80,12 @@ enum {
 
 
 enum ColorFilterArrangementEnum {
-	RGGB = 0,
-	GRBG = 1,
-	GBRG = 2,
-	BGGR = 3,
-	RGB = 4,
-	MONO = 5,
+	ColorFilterArrangementRGGB = 0,
+	ColorFilterArrangementGRBG = 1,
+	ColorFilterArrangementGBRG = 2,
+	ColorFilterArrangementBGGR = 3,
+	ColorFilterArrangementRGB = 4,
+	ColorFilterArrangementMONO = 5,
 };
 extern const std::array<const ControlValue, 6> ColorFilterArrangementValues;
 extern const std::map<std::string, int32_t> ColorFilterArrangementNameValueMap;

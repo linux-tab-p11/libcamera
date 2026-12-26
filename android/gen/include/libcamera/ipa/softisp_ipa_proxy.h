@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm proxy for soft
+ * Image Processing Algorithm proxy for softisp
  *
  * This file is auto-generated. Do not edit.
  */
@@ -25,29 +25,29 @@ namespace libcamera {
 
 namespace ipa {
 
-namespace soft {
+namespace softisp {
 
 
-class IPAProxySoftThreaded;
-class IPAProxySoftIsolated;
+class IPAProxySoftIspThreaded;
+class IPAProxySoftIspIsolated;
 
 class IPAProxySoftIsp : public IPAProxy, public IPASoftIspInterface, public Object
 {
 public:
-	static constexpr const char *name() { return "soft"; };
+	static constexpr const char *name() { return "softisp"; }
 
-	using Threaded = IPAProxySoftThreaded;
-	using Isolated = IPAProxySoftIsolated;
+	using Threaded = IPAProxySoftIspThreaded;
+	using Isolated = IPAProxySoftIspIsolated;
 
 protected:
 	using IPAProxy::IPAProxy;
 };
 
-class IPAProxySoftThreaded : public IPAProxySoftIsp
+class IPAProxySoftIspThreaded : public IPAProxySoftIsp
 {
 public:
-	IPAProxySoftThreaded(IPAModule *ipam, const CameraManager &cm);
-	~IPAProxySoftThreaded();
+	IPAProxySoftIspThreaded(IPAModule *ipam, const CameraManager &cm);
+	~IPAProxySoftIspThreaded();
 
 
         int32_t init(
@@ -56,15 +56,15 @@ public:
         	const SharedFD &fdParams,
         	const IPACameraSensorInfo &sensorInfo,
         	const ControlInfoMap &sensorControls,
-        	ControlInfoMap *ipaControls,
-        	bool *ccmEnabled) override;
+        	InitResult *result) override;
 
         int32_t start() override;
 
         void stop() override;
 
         int32_t configure(
-        	const IPAConfigInfo &configInfo) override;
+        	const IPAConfigInfo &configInfo,
+        	ControlInfoMap *ipaControls) override;
 
         void queueRequest(
         	const uint32_t frame,
@@ -86,9 +86,6 @@ private:
 
         void paramsComputedHandler(
         	const uint32_t frame);
-
-        void setLensControlsHandler(
-        	const ControlList &lensControls);
 
         void metadataReadyHandler(
         	const uint32_t frame,
@@ -146,11 +143,11 @@ private:
 	std::unique_ptr<IPASoftIspInterface> ipa_;
 };
 
-class IPAProxySoftIsolated : public IPAProxySoftIsp
+class IPAProxySoftIspIsolated : public IPAProxySoftIsp
 {
 public:
-	IPAProxySoftIsolated(IPAModule *ipam, const CameraManager &cm);
-	~IPAProxySoftIsolated();
+	IPAProxySoftIspIsolated(IPAModule *ipam, const CameraManager &cm);
+	~IPAProxySoftIspIsolated();
 
 
         int32_t init(
@@ -159,15 +156,15 @@ public:
         	const SharedFD &fdParams,
         	const IPACameraSensorInfo &sensorInfo,
         	const ControlInfoMap &sensorControls,
-        	ControlInfoMap *ipaControls,
-        	bool *ccmEnabled) override;
+        	InitResult *result) override;
 
         int32_t start() override;
 
         void stop() override;
 
         int32_t configure(
-        	const IPAConfigInfo &configInfo) override;
+        	const IPAConfigInfo &configInfo,
+        	ControlInfoMap *ipaControls) override;
 
         void queueRequest(
         	const uint32_t frame,
@@ -196,11 +193,6 @@ private:
 		size_t dataSize,
 		const std::vector<SharedFD> &fds);
 
-	void setLensControlsHandler(
-		std::vector<uint8_t>::const_iterator data,
-		size_t dataSize,
-		const std::vector<SharedFD> &fds);
-
 	void metadataReadyHandler(
 		std::vector<uint8_t>::const_iterator data,
 		size_t dataSize,
@@ -215,7 +207,7 @@ private:
 	uint32_t seq_;
 };
 
-} /* namespace soft */
+} /* namespace softisp */
 
 } /* namespace ipa */
 

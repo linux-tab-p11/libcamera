@@ -2,7 +2,7 @@
 /*
  * Copyright (C) 2020, Google Inc.
  *
- * Image Processing Algorithm interface for soft
+ * Image Processing Algorithm interface for softisp
  *
  * This file is auto-generated. Do not edit.
  */
@@ -29,12 +29,12 @@ namespace libcamera {
 
 namespace ipa {
 
-namespace soft {
+namespace softisp {
 
 
 
 
-enum class _SoftCmd {
+enum class _SoftIspCmd {
 	Exit = 0,
 	Init = 1,
 	Start = 2,
@@ -45,11 +45,10 @@ enum class _SoftCmd {
 	ProcessStats = 7,
 };
 
-enum class _SoftEventCmd {
+enum class _SoftIspEventCmd {
 	SetSensorControls = 1,
 	ParamsComputed = 2,
-	SetLensControls = 3,
-	MetadataReady = 4,
+	MetadataReady = 3,
 };
 
 
@@ -60,29 +59,49 @@ public:
 	IPAConfigInfo() = default;
 
 	template<
-		typename T1 = ControlInfoMap,
-		typename T2 = IPACameraSensorInfo,
-		typename T3 = uint32_t,
-		typename T4 = ControlInfoMap,
-		std::enable_if_t<std::is_convertible_v<T1&&, ControlInfoMap>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T2&&, IPACameraSensorInfo>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T3&&, uint32_t>> * = nullptr,
-		std::enable_if_t<std::is_convertible_v<T4&&, ControlInfoMap>> * = nullptr
+		typename T1 = IPACameraSensorInfo,
+		typename T2 = ControlInfoMap,
+		std::enable_if_t<std::is_convertible_v<T1&&, IPACameraSensorInfo>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T2&&, ControlInfoMap>> * = nullptr
 	>
-	IPAConfigInfo(T1 &&_sensorControls, T2 &&_sensorInfo, T3 &&_transform, T4 &&_lensControls)
-		: sensorControls(std::forward<T1>(_sensorControls))
-		, sensorInfo(std::forward<T2>(_sensorInfo))
-		, transform(std::forward<T3>(_transform))
-		, lensControls(std::forward<T4>(_lensControls))
+	IPAConfigInfo(T1 &&_sensorInfo, T2 &&_sensorControls)
+		: sensorInfo(std::forward<T1>(_sensorInfo))
+		, sensorControls(std::forward<T2>(_sensorControls))
 	{
 	}
 #endif
 
 
-	ControlInfoMap sensorControls;
 	IPACameraSensorInfo sensorInfo;
-	uint32_t transform{ 0 };
-	ControlInfoMap lensControls;
+	ControlInfoMap sensorControls;
+};
+
+struct InitResult
+{
+public:
+#ifndef __DOXYGEN__
+	InitResult() = default;
+
+	template<
+		typename T1 = ControlInfoMap,
+		typename T2 = bool,
+		typename T3 = Size,
+		std::enable_if_t<std::is_convertible_v<T1&&, ControlInfoMap>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T2&&, bool>> * = nullptr,
+		std::enable_if_t<std::is_convertible_v<T3&&, Size>> * = nullptr
+	>
+	InitResult(T1 &&_ipaControls, T2 &&_ccmEnabled, T3 &&_lscGridSize)
+		: ipaControls(std::forward<T1>(_ipaControls))
+		, ccmEnabled(std::forward<T2>(_ccmEnabled))
+		, lscGridSize(std::forward<T3>(_lscGridSize))
+	{
+	}
+#endif
+
+
+	ControlInfoMap ipaControls;
+	bool ccmEnabled{ 0 };
+	Size lscGridSize;
 };
 
 class IPASoftIspInterface : public IPAInterface
@@ -95,15 +114,15 @@ public:
 		const SharedFD &fdParams,
 		const IPACameraSensorInfo &sensorInfo,
 		const ControlInfoMap &sensorControls,
-		ControlInfoMap *ipaControls,
-		bool *ccmEnabled) = 0;
+		InitResult *result) = 0;
 
 	virtual int32_t start() = 0;
 
 	virtual void stop() = 0;
 
 	virtual int32_t configure(
-		const IPAConfigInfo &configInfo) = 0;
+		const IPAConfigInfo &configInfo,
+		ControlInfoMap *ipaControls) = 0;
 
 	virtual void queueRequest(
 		const uint32_t frame,
@@ -121,12 +140,10 @@ public:
 
 	Signal<uint32_t> paramsComputed;
 
-	Signal<const ControlList &> setLensControls;
-
 	Signal<uint32_t, const ControlList &> metadataReady;
 };
 
-} /* namespace soft */
+} /* namespace softisp */
 
 } /* namespace ipa */
 

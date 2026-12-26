@@ -475,11 +475,17 @@ public:
 			IPADataSerializer<uint32_t>::serialize(data.cfaPattern);
 		retData.insert(retData.end(), cfaPattern.begin(), cfaPattern.end());
 
-		std::vector<uint8_t> activeAreaSize;
-		std::tie(activeAreaSize, std::ignore) =
-			IPADataSerializer<libcamera::Size>::serialize(data.activeAreaSize, cs);
-		appendPOD<uint32_t>(retData, activeAreaSize.size());
-		retData.insert(retData.end(), activeAreaSize.begin(), activeAreaSize.end());
+		std::vector<uint8_t> pixelArrayArea;
+		std::tie(pixelArrayArea, std::ignore) =
+			IPADataSerializer<libcamera::Rectangle>::serialize(data.pixelArrayArea, cs);
+		appendPOD<uint32_t>(retData, pixelArrayArea.size());
+		retData.insert(retData.end(), pixelArrayArea.begin(), pixelArrayArea.end());
+
+		std::vector<uint8_t> activeArea;
+		std::tie(activeArea, std::ignore) =
+			IPADataSerializer<libcamera::Rectangle>::serialize(data.activeArea, cs);
+		appendPOD<uint32_t>(retData, activeArea.size());
+		retData.insert(retData.end(), activeArea.begin(), activeArea.end());
 
 		std::vector<uint8_t> analogCrop;
 		std::tie(analogCrop, std::ignore) =
@@ -588,25 +594,48 @@ public:
 
 		if (dataSize < 4) {
 			LOG(IPADataSerializer, Error)
-				<< "Failed to deserialize " << "activeAreaSizeSize"
+				<< "Failed to deserialize " << "pixelArrayAreaSize"
 				<< ": not enough data, expected "
 				<< (4) << ", got " << (dataSize);
 			return ret;
 		}
-		const size_t activeAreaSizeSize = readPOD<uint32_t>(m, 0, dataEnd);
+		const size_t pixelArrayAreaSize = readPOD<uint32_t>(m, 0, dataEnd);
 		m += 4;
 		dataSize -= 4;
-		if (dataSize < activeAreaSizeSize) {
+		if (dataSize < pixelArrayAreaSize) {
+			LOG(IPADataSerializer, Error)
+				<< "Failed to deserialize " << "pixelArrayArea"
+				<< ": not enough data, expected "
+				<< (pixelArrayAreaSize) << ", got " << (dataSize);
+			return ret;
+		}
+		ret.pixelArrayArea =
+			IPADataSerializer<libcamera::Rectangle>::deserialize(m, m + pixelArrayAreaSize, cs);
+		m += pixelArrayAreaSize;
+		dataSize -= pixelArrayAreaSize;
+
+
+		if (dataSize < 4) {
 			LOG(IPADataSerializer, Error)
 				<< "Failed to deserialize " << "activeAreaSize"
 				<< ": not enough data, expected "
-				<< (activeAreaSizeSize) << ", got " << (dataSize);
+				<< (4) << ", got " << (dataSize);
 			return ret;
 		}
-		ret.activeAreaSize =
-			IPADataSerializer<libcamera::Size>::deserialize(m, m + activeAreaSizeSize, cs);
-		m += activeAreaSizeSize;
-		dataSize -= activeAreaSizeSize;
+		const size_t activeAreaSize = readPOD<uint32_t>(m, 0, dataEnd);
+		m += 4;
+		dataSize -= 4;
+		if (dataSize < activeAreaSize) {
+			LOG(IPADataSerializer, Error)
+				<< "Failed to deserialize " << "activeArea"
+				<< ": not enough data, expected "
+				<< (activeAreaSize) << ", got " << (dataSize);
+			return ret;
+		}
+		ret.activeArea =
+			IPADataSerializer<libcamera::Rectangle>::deserialize(m, m + activeAreaSize, cs);
+		m += activeAreaSize;
+		dataSize -= activeAreaSize;
 
 
 		if (dataSize < 4) {
