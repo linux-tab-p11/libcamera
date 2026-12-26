@@ -17,6 +17,7 @@
 #include <libcamera/request.h>
 #include <libcamera/stream.h>
 
+#include "libcamera/internal/bayer_format.h"
 #include "libcamera/internal/camera_manager.h"
 #include "libcamera/internal/camera_lens.h"
 #include "libcamera/internal/camera_sensor.h"
@@ -461,6 +462,7 @@ int CamssIspOpe::configure(const StreamConfiguration &inputCfg,
 
 	configInfo.sensorControls = sensor_->controls();
 	configInfo.transform = static_cast<uint32_t>(csi_->transform());
+	configInfo.bayerOrder = BayerFormat::fromPixelFormat(inputCfg_.pixelFormat).order;
 	CameraLens *lens = const_cast<CameraSensor *>(sensor_)->focusLens();
 	if (lens)
 		configInfo.lensControls = lens->controls();

@@ -12,7 +12,10 @@ struct IPAConfigInfo {
 	libcamera.IPACameraSensorInfo sensorInfo;
 	libcamera.ControlInfoMap sensorControls;
 	libcamera.ControlInfoMap lensControls;
+	/* libcamera::Transform applied by the sensor */
 	uint32 transform;
+	/* BayerFormat::Order of the frames out of the sensor, flips included */
+	uint32 bayerOrder;
 };
 
 struct InitResult {
