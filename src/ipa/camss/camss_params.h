@@ -27,6 +27,7 @@ enum class CamssBlocks : uint16_t {
 	LscV3_5,
 	BpcAbfV4_1,
 	WnrV2_4,
+	AsfV3_2,
 };
 
 namespace details {
@@ -50,6 +51,7 @@ CAMSS_DEFINE_BLOCK_TYPE(GlutV1_5, glut_v1_5, GLUT_V1_5);
 CAMSS_DEFINE_BLOCK_TYPE(LscV3_5, lsc_v3_5, LSC_V3_5);
 CAMSS_DEFINE_BLOCK_TYPE(BpcAbfV4_1, bpcabf_v4_1, BPCABF_V4_1);
 CAMSS_DEFINE_BLOCK_TYPE(WnrV2_4, wnr_v2_4, WNR_V2_4);
+CAMSS_DEFINE_BLOCK_TYPE(AsfV3_2, asf_v3_2, ASF_V3_2);
 
 struct param_traits {
 	using id_type = CamssBlocks;
