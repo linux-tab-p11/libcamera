@@ -32,6 +32,13 @@ struct IPASessionConfiguration {
 	struct {
 		uint16_t level;
 	} blc;
+
+	/* Range of the focus lens, when the camera has one */
+	struct {
+		bool available;
+		int32_t minPosition;
+		int32_t maxPosition;
+	} lens;
 };
 
 struct IPAActiveState {
@@ -51,6 +58,12 @@ struct IPAActiveState {
 		/* Period of the flicker of the lights, zero for none */
 		utils::Duration period;
 	} flicker;
+
+	/* Focus lens position set by the Af algorithm, and whether it changed */
+	struct {
+		int32_t lensPosition;
+		bool lensUpdated;
+	} af;
 };
 
 struct IPAFrameContext : public FrameContext {

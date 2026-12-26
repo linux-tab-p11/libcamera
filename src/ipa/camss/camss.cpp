@@ -82,6 +82,7 @@ private:
 
 	SwIspStats *stats_;
 	std::map<unsigned int, MappedFrameBuffer> buffers_;
+	ControlInfoMap lensControls_;
 
 	/* Local parameter storage */
 	struct IPAContext context_;
@@ -167,6 +168,14 @@ int IPACamss::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCont
 	context_.configuration = {};
 	context_.activeState = {};
 	context_.frameContexts.clear();
+
+	lensControls_ = configInfo.lensControls;
+	auto lensFocus = lensControls_.find(V4L2_CID_FOCUS_ABSOLUTE);
+	if (lensFocus != lensControls_.end()) {
+		context_.configuration.lens.available = true;
+		context_.configuration.lens.minPosition = lensFocus->second.min().get<int32_t>();
+		context_.configuration.lens.maxPosition = lensFocus->second.max().get<int32_t>();
+	}
 
 	for (const auto &algo : algorithms()) {
 		int ret = algo->configure(context_, configInfo);
@@ -258,6 +267,13 @@ void IPACamss::computeParams(const uint32_t frame, const uint32_t bufferId,
 	ControlList ctrls(context_.sensorControls);
 	agc::prepareControls(ctrls, context_.camHelper.get(), frameContext.agc);
 	setSensorControls.emit(ctrls);
+
+	if (context_.activeState.af.lensUpdated) {
+		ControlList lensCtrls(lensControls_);
+		lensCtrls.set(V4L2_CID_FOCUS_ABSOLUTE, context_.activeState.af.lensPosition);
+		setLensControls.emit(lensCtrls);
+		context_.activeState.af.lensUpdated = false;
+	}
 }
 
 /**
