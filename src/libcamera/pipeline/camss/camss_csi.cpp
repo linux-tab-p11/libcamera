@@ -13,8 +13,9 @@
 #include "camss_csi.h"
 
 #include <cmath>
-#include <string.h>
 #include <limits>
+#include <span>
+#include <string.h>
 
 #include <linux/media-bus-format.h>
 
@@ -351,6 +352,7 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 
 	bufferCount_ = cfg.bufferCount;
 	transform_ = transform;
+	bayerOrder_ = BayerFormat::fromMbusCode(sensorFormat.code).order;
 
 	return 0;
 }
@@ -434,7 +436,7 @@ int CamssCsiCamera::startStats()
 		return ret;
 
 	for (std::unique_ptr<FrameBuffer> &buffer : statsBuffers_) {
-		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::Read);
+		MappedFrameBuffer map(buffer.get(), MappedFrameBuffer::MapFlag::ReadWrite);
 		if (!map.isValid() || map.planes()[0].size() < sizeof(camss_stats_tfe)) {
 			stopStats();
 			return -ENOMEM;
@@ -479,12 +481,60 @@ void CamssCsiCamera::statsBufferReady(FrameBuffer *buffer)
 	if (it == statsMaps_.end())
 		return;
 
-	const auto *stats =
-		reinterpret_cast<const camss_stats_tfe *>(it->second.planes()[0].data());
+	auto *stats = reinterpret_cast<camss_stats_tfe *>(it->second.planes()[0].data());
+	orderBayerGrids(*stats);
 	if (stats->flags)
 		statsReady.emit(*stats);
 
 	stats_->queueBuffer(buffer);
+}
+
+/*
+ * The Bayer grids of the VFE take the channels by position, as for a GRBG
+ * sensor: the green of the red lines is the top left pixel of each 2x2
+ * block, red the top right one, blue the bottom left one. Reorder the sums
+ * of the other orders (the BGGR modes of the ov8856) to the channels of
+ * struct camss_stats_bg_region, or the white balance takes the green for
+ * red and blue.
+ */
+void CamssCsiCamera::orderBayerGrids(camss_stats_tfe &stats) const
+{
+	/* Grid channel holding the green of the red lines, of the blue lines, red, blue */
+	static constexpr unsigned int kBggr[4] = { 3, 2, 1, 0 };
+	static constexpr unsigned int kGbrg[4] = { 1, 0, 3, 2 };
+	static constexpr unsigned int kRggb[4] = { 2, 3, 0, 1 };
+	const unsigned int *src;
+
+	switch (bayerOrder_) {
+	case BayerFormat::BGGR:
+		src = kBggr;
+		break;
+	case BayerFormat::GBRG:
+		src = kGbrg;
+		break;
+	case BayerFormat::RGGB:
+		src = kRggb;
+		break;
+	default:
+		return;
+	}
+
+	auto reorder = [src](std::span<camss_stats_bg_region> regions) {
+		for (camss_stats_bg_region &region : regions) {
+			const camss_stats_bg_region in = region;
+			for (unsigned int c = 0; c < 4; c++) {
+				region.sum[c] = in.sum[src[c]];
+				region.count[c] = in.count[src[c]];
+			}
+		}
+	};
+
+	if (stats.flags & CAMSS_STATS_FL_AEC_BG)
+		reorder(stats.aec_bg);
+	if (stats.flags & CAMSS_STATS_FL_AWB_BG)
+		reorder(stats.awb_bg);
+	if (stats.flags & CAMSS_STATS_FL_TL_BG)
+		reorder(stats.tl_bg);
 }
 
 int CamssCsiCamera::startParams()

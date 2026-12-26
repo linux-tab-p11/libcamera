@@ -23,6 +23,7 @@
 
 #include <libcamera/transform.h>
 
+#include "libcamera/internal/bayer_format.h"
 #include "libcamera/internal/device_enumerator.h"
 #include "libcamera/internal/mapped_framebuffer.h"
 #include "libcamera/internal/pipeline_handler.h"
@@ -129,6 +130,7 @@ private:
 	int startStats();
 	void stopStats();
 	void statsBufferReady(FrameBuffer *buffer);
+	void orderBayerGrids(camss_stats_tfe &stats) const;
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
@@ -147,6 +149,7 @@ private:
 	unsigned int bufferCount_;
 
 	Transform transform_ = Transform::Identity;
+	BayerFormat::Order bayerOrder_ = BayerFormat::RGGB;
 	std::vector<std::unique_ptr<FrameBuffer>> paramsBuffers_;
 	std::queue<FrameBuffer *> freeParamsBuffers_;
 };
