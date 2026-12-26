@@ -350,6 +350,7 @@ int CamssCsiCamera::configure(const StreamConfiguration &cfg, const Transform &t
 		return -EIO; /* Must match the tryFormat() from validate() */
 
 	bufferCount_ = cfg.bufferCount;
+	transform_ = transform;
 
 	return 0;
 }
@@ -380,9 +381,16 @@ void CamssCsiCamera::releaseDevice()
 
 int CamssCsiCamera::start()
 {
-	int ret = output_->exportBuffers(bufferCount_, &buffers_);
-	if (ret < 0)
+	/* The parameters node first, so that they apply from the first frame */
+	int ret = startParams();
+	if (ret)
 		return ret;
+
+	ret = output_->exportBuffers(bufferCount_, &buffers_);
+	if (ret < 0) {
+		stopParams();
+		return ret;
+	}
 
 	ret = output_->importBuffers(bufferCount_);
 	if (ret)
@@ -394,6 +402,7 @@ int CamssCsiCamera::start()
 	ret = output_->streamOn();
 	if (ret) {
 		freeBuffers();
+		stopParams();
 		return ret;
 	}
 
@@ -406,6 +415,63 @@ void CamssCsiCamera::stop()
 		LOG(Camss, Error) << "CamssCsi stream off failed";
 
 	freeBuffers();
+	stopParams();
+}
+
+int CamssCsiCamera::startParams()
+{
+	if (!params_)
+		return 0;
+
+	int ret = params_->allocateBuffers(kParamsBufferCount, &paramsBuffers_);
+	if (ret < 0)
+		return ret;
+
+	for (std::unique_ptr<FrameBuffer> &buffer : paramsBuffers_)
+		freeParamsBuffers_.push(buffer.get());
+
+	ret = params_->streamOn();
+	if (ret) {
+		stopParams();
+		return ret;
+	}
+
+	return 0;
+}
+
+void CamssCsiCamera::stopParams()
+{
+	if (!params_)
+		return;
+
+	params_->streamOff();
+	freeParamsBuffers_ = {};
+	paramsBuffers_.clear();
+	params_->releaseBuffers();
+}
+
+FrameBuffer *CamssCsiCamera::takeParamsBuffer()
+{
+	if (freeParamsBuffers_.empty())
+		return nullptr;
+
+	FrameBuffer *buffer = freeParamsBuffers_.front();
+	freeParamsBuffers_.pop();
+	return buffer;
+}
+
+void CamssCsiCamera::queueParamsBuffer(FrameBuffer *buffer, unsigned int bytesused)
+{
+	buffer->_d()->metadata().planes()[0].bytesused = bytesused;
+	if (params_->queueBuffer(buffer)) {
+		LOG(Camss, Error) << "Failed to queue the VFE parameters";
+		freeParamsBuffers_.push(buffer);
+	}
+}
+
+void CamssCsiCamera::releaseParamsBuffer(FrameBuffer *buffer)
+{
+	freeParamsBuffers_.push(buffer);
 }
 
 FrameBuffer *CamssCsiCamera::queueBuffer(Request *request, FrameBuffer *rawBuffer)
@@ -622,6 +688,9 @@ std::unique_ptr<CamssCsiCamera> CamssCsi::enumCamera(MediaEntity *phy)
 			cam->params_ = std::make_unique<V4L2VideoDevice>(paramsEnt);
 			if (cam->params_->open())
 				cam->params_.reset();
+			else
+				cam->params_->bufferReady.connect(cam.get(),
+								  &CamssCsiCamera::releaseParamsBuffer);
 		}
 	}
 

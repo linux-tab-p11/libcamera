@@ -81,7 +81,7 @@ void Adjust::queueRequest(typename Module::Context &context,
 void Adjust::prepare(IPAContext &context,
 		     [[maybe_unused]] const uint32_t frame,
 		     IPAFrameContext &frameContext,
-		     CamssParams *params)
+		     Params *params)
 {
 	frameContext.gamma = context.activeState.adjust.gamma;
 	frameContext.contrast = context.activeState.adjust.contrast;
@@ -99,7 +99,7 @@ void Adjust::prepare(IPAContext &context,
 		1.0 / context.activeState.adjust.gamma, contrastExp,
 		kGlutMax, gammaTable);
 
-	auto gammaLut = params->block<CamssBlocks::GlutV1_5>();
+	auto gammaLut = params->ope.block<CamssBlocks::GlutV1_5>();
 	gammaLut.setEnabled(true);
 	for (int i = 0; i < CAMSS_GLUT_SIZE_V1_5; i++) {
 		uint16_t val = gammaTable[i];

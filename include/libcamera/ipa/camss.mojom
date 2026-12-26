@@ -12,6 +12,7 @@ struct IPAConfigInfo {
 	libcamera.IPACameraSensorInfo sensorInfo;
 	libcamera.ControlInfoMap sensorControls;
 	libcamera.ControlInfoMap lensControls;
+	uint32 transform;
 };
 
 struct InitResult {
@@ -35,7 +36,7 @@ interface IPACamssInterface {
 	unmapBuffers(array<uint32> ids);
 
 	[async] queueRequest(uint32 frame, libcamera.ControlList sensorControls);
-	[async] computeParams(uint32 frame, uint32 bufferId);
+	[async] computeParams(uint32 frame, uint32 bufferId, uint32 vfeBufferId);
 	[async] processStats(uint32 frame,
 			     uint32 bufferId,
 			     libcamera.ControlList sensorControls);
@@ -43,7 +44,7 @@ interface IPACamssInterface {
 
 interface IPACamssEventInterface {
 	metadataReady(uint32 frame, libcamera.ControlList metadata);
-	paramsComputed(uint32 frame, uint32 bytesused);
+	paramsComputed(uint32 frame, uint32 bytesused, uint32 vfeBytesused);
 	setSensorControls(libcamera.ControlList sensorControls);
 	setLensControls(libcamera.ControlList lensControls);
 };

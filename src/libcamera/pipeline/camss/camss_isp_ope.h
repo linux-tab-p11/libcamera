@@ -21,6 +21,7 @@
 namespace libcamera {
 
 class CameraSensor;
+class CamssCsiCamera;
 class CamssFrames;
 class ControlInfoMap;
 class DeviceEnumerator;
@@ -35,7 +36,7 @@ class CamssIspOpe : public CamssIsp
 public:
 	static std::unique_ptr<CamssIspOpe> match(PipelineHandler *pipe,
 						  DeviceEnumerator *enumerator,
-						  const CameraSensor *sensor,
+						  CamssCsiCamera *csi,
 						  CamssFrames *frameInfos,
 						  ControlInfoMap *ispControls);
 
@@ -43,7 +44,7 @@ public:
 	Size getMargins(PixelFormat inputFormat) override;
 
 	CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> opeMediaDev,
-		    const CameraSensor *sensor, CamssFrames *frameInfos,
+		    CamssCsiCamera *csi, CamssFrames *frameInfos,
 		    ControlInfoMap *ispControls);
 	~CamssIspOpe() override;
 
@@ -62,7 +63,7 @@ public:
 	void processStats(const uint32_t frame, const uint32_t statsBufferId,
 			  const ControlList &sensorControls) override;
 
-	void paramsComputed(uint32_t frame, uint32_t bytesused);
+	void paramsComputed(uint32_t frame, uint32_t bytesused, uint32_t vfeBytesused);
 	void parameterBufferReady(FrameBuffer *f);
 
 	int start() override;
@@ -97,6 +98,7 @@ private:
 				 V4L2Subdevice::Whence whence) const;
 
 	std::shared_ptr<MediaDevice> opeMediaDev_;
+	CamssCsiCamera *csi_;
 	const CameraSensor *sensor_;
 	class CamssFrames *frameInfos_;
 	std::unique_ptr<SwStatsCpu> stats_;
@@ -108,6 +110,8 @@ private:
 	std::unique_ptr<ipa::camss::IPAProxyCamss> ipa_;
 	std::vector<std::unique_ptr<FrameBuffer>> paramBuffers_;
 	std::vector<IPABuffer> ipaBuffers_;
+	/* The VFE parameters buffers of the CSI, mapped while streaming */
+	std::vector<IPABuffer> vfeIpaBuffers_;
 	unsigned int inputBufferCount_;
 	unsigned int outputBufferCount_;
 

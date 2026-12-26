@@ -53,7 +53,7 @@ void Ccm::queueRequest(IPAContext &context,
 }
 
 void Ccm::prepare(IPAContext &context, const uint32_t frame,
-		  IPAFrameContext &frameContext, CamssParams *params)
+		  IPAFrameContext &frameContext, Params *params)
 {
 	if (frameContext.awb.autoEnabled)
 		ccmAlgo_.prepare(context.activeState.ccm, frameContext.ccm,
@@ -69,7 +69,7 @@ void Ccm::prepare(IPAContext &context, const uint32_t frame,
 	 * c[] contains red input contributions to GBR output
 	 * k[] contains offset for GBR output
 	 */
-	auto colorCorrect = params->block<CamssBlocks::ColorCorrectV1_3>();
+	auto colorCorrect = params->ope.block<CamssBlocks::ColorCorrectV1_3>();
 	colorCorrect.setEnabled(true);
 	colorCorrect->qfactor = 1; /* Select 12sQ8 format for matrix values */
 	colorCorrect->a[0] = std::clamp(ccm[1][1], -8.0f, 7.9f) * 256;

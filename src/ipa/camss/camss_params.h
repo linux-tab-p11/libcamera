@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <optional>
 #include <stdint.h>
 
 #include <linux/qcom/camss-config.h>
@@ -60,6 +61,15 @@ public:
 		: V4L2Params(data, V4L2_ISP_PARAMS_VERSION_V1)
 	{
 	}
+};
+
+/*
+ * The parameters of a frame: the OPE processes it, the VFE takes parameters
+ * that change seldom (the lens shading), when one of its buffers is free.
+ */
+struct Params {
+	CamssParams ope;
+	std::optional<CamssParams> vfe;
 };
 
 } /* namespace ipa::camss */

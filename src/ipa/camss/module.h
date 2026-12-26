@@ -25,7 +25,7 @@ namespace libcamera {
 namespace ipa::camss {
 
 using Module = ipa::Module<IPAContext, IPAFrameContext, IPAConfigInfo,
-			   CamssParams, SwIspStats>;
+			   Params, SwIspStats>;
 
 } /* namespace ipa::camss */
 

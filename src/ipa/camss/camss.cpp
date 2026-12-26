@@ -69,7 +69,8 @@ public:
 	void stop() override;
 
 	void queueRequest(const uint32_t frame, const ControlList &controls) override;
-	void computeParams(const uint32_t frame, const uint32_t bufferId) override;
+	void computeParams(const uint32_t frame, const uint32_t bufferId,
+			   const uint32_t vfeBufferId) override;
 	void processStats(const uint32_t frame, const uint32_t bufferId,
 			  const ControlList &sensorControls) override;
 
@@ -232,14 +233,20 @@ void IPACamss::queueRequest(const uint32_t frame, const ControlList &controls)
  * Algorithms are expected to fill the given parameter buffer based on the most
  * recent statistics processing done by processStats().
  */
-void IPACamss::computeParams(const uint32_t frame, const uint32_t bufferId)
+void IPACamss::computeParams(const uint32_t frame, const uint32_t bufferId,
+			     const uint32_t vfeBufferId)
 {
-	CamssParams params(buffers_.at(bufferId).planes()[0]);
+	Params params{ CamssParams(buffers_.at(bufferId).planes()[0]), std::nullopt };
+	if (vfeBufferId)
+		params.vfe.emplace(buffers_.at(vfeBufferId).planes()[0]);
+
 	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
 	for (const auto &algo : algorithms())
 		algo->prepare(context_, frame, frameContext, &params);
 
-	paramsComputed.emit(frame, params.bytesused());
+	/* A VFE buffer without blocks goes back to the pipeline unused */
+	paramsComputed.emit(frame, params.ope.bytesused(),
+			    params.vfe && !params.vfe->empty() ? params.vfe->bytesused() : 0);
 
 	LOG(IPACamss, Debug) << "computed params for frame " << frame
 			     << " next frame exposure "

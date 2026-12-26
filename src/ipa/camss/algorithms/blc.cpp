@@ -51,7 +51,7 @@ int BlackLevel::configure(IPAContext &context,
 void BlackLevel::prepare([[maybe_unused]] IPAContext &context,
 			 [[maybe_unused]] const uint32_t frame,
 			 [[maybe_unused]] IPAFrameContext &frameContext,
-			 [[maybe_unused]] CamssParams *params)
+			 [[maybe_unused]] Params *params)
 {
 	/* The blacklevel is passed to the OPE as AWB pre-gain sub-traction */
 }

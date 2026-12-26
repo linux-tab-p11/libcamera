@@ -85,6 +85,7 @@ CamssFrames::Info *CamssFrames::create(Request *request)
 	info.rawBuffer = nullptr;
 	info.paramBuffer = paramBuffer;
 	info.statBuffer = statBuffer;
+	info.vfeParamBuffer = nullptr;
 	info.paramDequeued = false;
 	info.metadataProcessed = false;
 

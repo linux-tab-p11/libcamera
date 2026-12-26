@@ -549,7 +549,7 @@ bool PipelineHandlerCamss::match(DeviceEnumerator *enumerator)
 		if (getenv("NO_OPE"))
 			data->processedIsp_ = nullptr;
 		else
-			data->processedIsp_ = CamssIspOpe::match(this, enumerator, sensor,
+			data->processedIsp_ = CamssIspOpe::match(this, enumerator, data->csi_.get(),
 								 &data->frameInfos_,
 								 &data->controlInfo_);
 		if (data->processedIsp_ == nullptr) {

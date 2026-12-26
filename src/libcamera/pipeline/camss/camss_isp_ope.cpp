@@ -31,6 +31,7 @@
 #include "libcamera/internal/v4l2_subdevice.h"
 #include "libcamera/internal/v4l2_videodevice.h"
 
+#include "camss_csi.h"
 #include "camss_frames.h"
 #include "camss_util.h"
 
@@ -76,14 +77,15 @@ bool CamssIspOpe::ownerStreaming_ = false;
  * \brief Constructs CamssIspOpe object
  * \param[in] pipe The pipeline handler in use
  * \param[in] opeMediaDev The OPE MediaDevice
- * \param[in] sensor Pointer to the CameraSensor instance owned by the pipeline
+ * \param[in] csi The CSI camera of the sensor, which carries the VFE parameters
  * \param[in] frameInfos Pointer to CamssFrames instance owned by the pipeline
  * \param[out] ControlInfoMap to which to add ISP provided controls
  */
 CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> opeMediaDev,
-			 const CameraSensor *sensor, CamssFrames *frameInfos,
+			 CamssCsiCamera *csi, CamssFrames *frameInfos,
 			 ControlInfoMap *ispControls)
-	: opeMediaDev_(std::move(opeMediaDev)), sensor_(sensor), frameInfos_(frameInfos)
+	: opeMediaDev_(std::move(opeMediaDev)), csi_(csi), sensor_(csi->sensor()),
+	  frameInfos_(frameInfos)
 {
 	const CameraManager &cm = *pipe->cameraManager();
 
@@ -109,20 +111,20 @@ CamssIspOpe::CamssIspOpe(PipelineHandler *pipe, std::shared_ptr<MediaDevice> ope
 	 * isn't found, fall back to the 'uncalibrated' file.
 	 */
 	std::string ipaTuningFile =
-		ipa_->configurationFile(sensor->model() + ".yaml", "uncalibrated.yaml");
+		ipa_->configurationFile(sensor_->model() + ".yaml", "uncalibrated.yaml");
 
 	IPACameraSensorInfo sensorInfo{};
-	int ret = sensor->sensorInfo(&sensorInfo);
+	int ret = sensor_->sensorInfo(&sensorInfo);
 	if (ret) {
 		LOG(Camss, Error) << "Camera sensor information not available";
 		ipa_.reset();
 		return;
 	}
 
-	ret = ipa_->init(IPASettings{ ipaTuningFile, sensor->model() },
+	ret = ipa_->init(IPASettings{ ipaTuningFile, sensor_->model() },
 			 stats_->getStatsFD(),
 			 sensorInfo,
-			 sensor->controls(),
+			 sensor_->controls(),
 			 ispControls);
 	if (ret) {
 		LOG(Camss, Error) << "IPA init failed";
@@ -458,6 +460,7 @@ int CamssIspOpe::configure(const StreamConfiguration &inputCfg,
 	}
 
 	configInfo.sensorControls = sensor_->controls();
+	configInfo.transform = static_cast<uint32_t>(csi_->transform());
 	CameraLens *lens = const_cast<CameraSensor *>(sensor_)->focusLens();
 	if (lens)
 		configInfo.lensControls = lens->controls();
@@ -584,15 +587,26 @@ void CamssIspOpe::queueBuffers(Request *request, FrameBuffer *inputBuffer)
 
 	ipa_->queueRequest(frame, request->controls());
 	stats_->processFrame(frame, 0, input);
-	ipa_->computeParams(frame, info->paramBuffer->cookie());
+	info->vfeParamBuffer = csi_->takeParamsBuffer();
+	ipa_->computeParams(frame, info->paramBuffer->cookie(),
+			    info->vfeParamBuffer ? info->vfeParamBuffer->cookie() : 0);
 	/* paramsComputed() will queue all the buffers once the params are known. */
 }
 
-void CamssIspOpe::paramsComputed(uint32_t frame, uint32_t bytesused)
+void CamssIspOpe::paramsComputed(uint32_t frame, uint32_t bytesused,
+				 uint32_t vfeBytesused)
 {
 	CamssFrames::Info *info = frameInfos_->find(frame);
 	if (!info)
 		return;
+
+	if (info->vfeParamBuffer) {
+		if (vfeBytesused)
+			csi_->queueParamsBuffer(info->vfeParamBuffer, vfeBytesused);
+		else
+			csi_->releaseParamsBuffer(info->vfeParamBuffer);
+		info->vfeParamBuffer = nullptr;
+	}
 
 	FrameBuffer *outputBuffer = nullptr;
 	for (const auto &[stream, buffer] : info->request->buffers()) {
@@ -633,6 +647,19 @@ int CamssIspOpe::start()
 	if (ret)
 		return ret;
 
+	/* The CSI allocated the VFE parameters buffers when it started */
+	unsigned int ipaBufferId = ipaBuffers_.size() + 1;
+	for (const std::unique_ptr<FrameBuffer> &buffer : csi_->paramsBuffers()) {
+		std::span<const FrameBuffer::Plane> planes = buffer->planes();
+
+		buffer->setCookie(ipaBufferId++);
+		vfeIpaBuffers_.emplace_back(buffer->cookie(),
+					    std::vector<FrameBuffer::Plane>{ planes.begin(),
+									     planes.end() });
+	}
+	if (!vfeIpaBuffers_.empty())
+		ipa_->mapBuffers(vfeIpaBuffers_);
+
 	ret = input_->streamOn();
 	if (ret < 0) {
 		stop();
@@ -660,21 +687,29 @@ void CamssIspOpe::stop()
 	output_->streamOff();
 	input_->streamOff();
 	ipa_->stop();
+
+	std::vector<unsigned int> ids;
+	for (const IPABuffer &buffer : vfeIpaBuffers_)
+		ids.push_back(buffer.id);
+	if (!ids.empty())
+		ipa_->unmapBuffers(ids);
+	vfeIpaBuffers_.clear();
 }
 
 /**
  * \brief Match media devices and create OPE instance if found
  * \param[in] pipe The pipeline handler in use
- * \param[in] sensor Pointer to the CameraSensor instance owned by the pipeline
+ * \param[in] csi The CSI camera of the sensor, which carries the VFE parameters
  * \param[in] frameInfos Pointer to CamssFrames instance owned by the pipeline
  * \param[out] ControlInfoMap to which to add ISP provided controls
  */
 std::unique_ptr<CamssIspOpe> CamssIspOpe::match(PipelineHandler *pipe,
 						DeviceEnumerator *enumerator,
-						const CameraSensor *sensor,
+						CamssCsiCamera *csi,
 						CamssFrames *frameInfos,
 						ControlInfoMap *ispControls)
 {
+	const CameraSensor *sensor = csi->sensor();
 	std::shared_ptr<MediaDevice> opeMediaDev;
 	DeviceMatch opeDm("qcom-camss-ope");
 
@@ -696,7 +731,7 @@ std::unique_ptr<CamssIspOpe> CamssIspOpe::match(PipelineHandler *pipe,
 	}
 
 	std::unique_ptr<CamssIspOpe> ope =
-		std::make_unique<CamssIspOpe>(pipe, std::move(opeMediaDev), sensor,
+		std::make_unique<CamssIspOpe>(pipe, std::move(opeMediaDev), csi,
 					      frameInfos, ispControls);
 
 	if (ope->init() != 0)

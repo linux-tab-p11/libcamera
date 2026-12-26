@@ -34,6 +34,8 @@ public:
 		FrameBuffer *rawBuffer;
 		FrameBuffer *paramBuffer;
 		FrameBuffer *statBuffer;
+		/* VFE parameters buffer given to the IPA for this frame */
+		FrameBuffer *vfeParamBuffer;
 
 		ControlList effectiveSensorControls;
 

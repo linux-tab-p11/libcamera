@@ -106,11 +106,11 @@ void Awb::queueRequest(IPAContext &context, const uint32_t frame,
 void Awb::prepare(IPAContext &context,
 		  [[maybe_unused]] const uint32_t frame,
 		  IPAFrameContext &frameContext,
-		  CamssParams *params)
+		  Params *params)
 {
 	awbAlgo_.prepare(context.activeState.awb, frameContext.awb);
 
-	auto awbGains = params->block<CamssBlocks::AwbGainsV1_4>();
+	auto awbGains = params->ope.block<CamssBlocks::AwbGainsV1_4>();
 	awbGains.setEnabled(true);
 	/* Convert gains to 15uQ10 and store */
 	awbGains->r_gain = std::clamp(frameContext.awb.gains.r(), 0.0, 31.0) * 1024;

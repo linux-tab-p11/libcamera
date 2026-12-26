@@ -18,6 +18,8 @@
 
 #include <libcamera/base/signal.h>
 
+#include <libcamera/transform.h>
+
 #include "libcamera/internal/device_enumerator.h"
 #include "libcamera/internal/pipeline_handler.h"
 #include "libcamera/internal/v4l2_subdevice.h"
@@ -34,7 +36,6 @@ class Request;
 class Size;
 class SizeRange;
 struct StreamConfiguration;
-enum class Transform;
 
 class CamssCsiCamera
 {
@@ -63,6 +64,20 @@ public:
 	/* ISP parameters node of the VFE, when the pixel path is in use */
 	V4L2VideoDevice *params() { return params_.get(); }
 	bool pixelPath() const { return pixelPath_; }
+	const Transform &transform() const { return transform_; }
+
+	/*
+	 * Buffers of the parameters node of the VFE while streaming: a free
+	 * one is taken for the IPA, then queued with the blocks it wrote or
+	 * given back when it wrote none.
+	 */
+	const std::vector<std::unique_ptr<FrameBuffer>> &paramsBuffers() const
+	{
+		return paramsBuffers_;
+	}
+	FrameBuffer *takeParamsBuffer();
+	void queueParamsBuffer(FrameBuffer *buffer, unsigned int bytesused);
+	void releaseParamsBuffer(FrameBuffer *buffer);
 
 	FrameBuffer *queueBuffer(Request *request, FrameBuffer *rawBuffer);
 	void tryReturnBuffer(FrameBuffer *buffer);
@@ -81,6 +96,7 @@ private:
 	friend class CamssCsi;
 
 	static constexpr unsigned int kBufferCount = 4;
+	static constexpr unsigned int kParamsBufferCount = 4;
 
 	/* 3 links: sensor -> phy, phy -> csid, csid->vfe */
 	enum LinkIndex {
@@ -102,6 +118,8 @@ private:
 	Size outputSize(const Size &sensorSize) const;
 	int tryFormat(const V4L2SubdeviceFormat &sensorFormat, StreamConfiguration &cfg) const;
 	void freeBuffers();
+	int startParams();
+	void stopParams();
 
 	std::unique_ptr<CameraSensor> sensor_;
 	std::unique_ptr<V4L2VideoDevice> output_;
@@ -112,6 +130,10 @@ private:
 	std::vector<std::unique_ptr<FrameBuffer>> buffers_;
 	std::queue<FrameBuffer *> availableBuffers_;
 	unsigned int bufferCount_;
+
+	Transform transform_ = Transform::Identity;
+	std::vector<std::unique_ptr<FrameBuffer>> paramsBuffers_;
+	std::queue<FrameBuffer *> freeParamsBuffers_;
 };
 
 class CamssCsi
