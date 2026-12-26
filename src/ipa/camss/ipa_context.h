@@ -13,6 +13,8 @@
 #include <memory>
 #include <stdint.h>
 
+#include <linux/qcom/camss-config.h>
+
 #include <libcamera/controls.h>
 
 #include <libipa/agc.h>
@@ -58,6 +60,26 @@ struct IPAActiveState {
 		/* Period of the flicker of the lights, zero for none */
 		utils::Duration period;
 	} flicker;
+
+	/*
+	 * Lens shading gains of the tables of the LscMesh algorithm, without
+	 * the tintless correction, for the R, G and B channels at the nodes of
+	 * the VFE mesh, which spans the frame, row-major
+	 */
+	struct {
+		bool valid;
+		std::array<std::array<float, CAMSS_LSC_MESH_SIZE_V3_5>, 3> gains;
+	} lsc;
+
+	/*
+	 * Correction of the residual colour shading by the Tintless algorithm:
+	 * gains of the R and B channels at the nodes of the VFE mesh, which
+	 * multiply the lens shading gains
+	 */
+	struct {
+		bool enabled;
+		std::array<std::array<float, CAMSS_LSC_MESH_SIZE_V3_5>, 2> gains;
+	} tintless;
 
 	/* Focus lens position set by the Af algorithm, and whether it changed */
 	struct {

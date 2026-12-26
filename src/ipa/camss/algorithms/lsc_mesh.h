@@ -50,7 +50,7 @@ private:
 	int parseTables(const ValueNode &node, float strength, Tables &tables) const;
 	int parseLevel(const ValueNode &node, float strength, Level &level) const;
 	void interpolateCt(const Level &level, unsigned int ct, Tables &out) const;
-	void sampleMesh(const IPAContext &context);
+	void sampleMesh(IPAContext &context);
 
 	unsigned int gridWidth_;
 	unsigned int gridHeight_;
@@ -62,6 +62,9 @@ private:
 	std::array<unsigned int, 4> channel_;
 	bool hflip_;
 	bool vflip_;
+
+	/* Gains of the tables at the nodes of the VFE mesh, by 2x2 position */
+	std::array<std::array<float, CAMSS_LSC_MESH_SIZE_V3_5>, 4> base_;
 
 	/* Gains of the VFE mesh, Q10 by 2x2 position, and whether it got them */
 	std::array<std::array<uint16_t, CAMSS_LSC_MESH_SIZE_V3_5>, 4> mesh_{};

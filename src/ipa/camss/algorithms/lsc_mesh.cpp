@@ -66,7 +66,8 @@ LOG_DEFINE_CATEGORY(IPACamssLscMesh)
  * The VFE corrects the frames with a mesh of gains spanning the image out of
  * the sensor, by position in the 2x2 Bayer pattern: the algorithm samples
  * the grids at the nodes of the mesh, through the analogue crop and the flips
- * of the sensor, and sends the mesh when it changes.
+ * of the sensor, multiplies the mesh by the gains of the Tintless algorithm,
+ * and sends it when it changes.
  */
 
 namespace {
@@ -278,8 +279,11 @@ int LscMesh::configure([[maybe_unused]] IPAContext &context,
 	return 0;
 }
 
-/* Sample the grids of current_ at the nodes of the VFE mesh */
-void LscMesh::sampleMesh(const IPAContext &context)
+/*
+ * Sample the grids of current_ at the nodes of the VFE mesh, and give the
+ * gains by colour to the tintless correction
+ */
+void LscMesh::sampleMesh(IPAContext &context)
 {
 	constexpr unsigned int meshW = CAMSS_LSC_MESH_WIDTH_V3_5;
 	constexpr unsigned int meshH = CAMSS_LSC_MESH_HEIGHT_V3_5;
@@ -308,16 +312,30 @@ void LscMesh::sampleMesh(const IPAContext &context)
 
 			for (unsigned int pos = 0; pos < 4; pos++) {
 				const std::vector<float> &g = current_[channel_[pos]];
-				float v = (g[i0] * (1 - wx) + g[i0 + 1] * wx) * (1 - wy) +
-					  (g[i1] * (1 - wx) + g[i1 + 1] * wx) * wy;
-				uint16_t gain = std::clamp(std::lround(v * 1024.0f), 0L, 0x1fffL);
-				if (mesh_[pos][y * meshW + x] != gain) {
-					mesh_[pos][y * meshW + x] = gain;
-					meshQueued_ = false;
-				}
+				base_[pos][y * meshW + x] =
+					(g[i0] * (1 - wx) + g[i0 + 1] * wx) * (1 - wy) +
+					(g[i1] * (1 - wx) + g[i1 + 1] * wx) * wy;
 			}
 		}
 	}
+
+	static constexpr unsigned int R = 0, Gr = 1, Gb = 2, B = 3;
+	auto &lsc = context.activeState.lsc;
+	for (unsigned int pos = 0; pos < 4; pos++) {
+		const unsigned int ch = channel_[pos];
+		if (ch == R)
+			lsc.gains[0] = base_[pos];
+		else if (ch == B)
+			lsc.gains[2] = base_[pos];
+	}
+	for (unsigned int i = 0; i < CAMSS_LSC_MESH_SIZE_V3_5; i++) {
+		float g = 0.0f;
+		for (unsigned int pos = 0; pos < 4; pos++)
+			if (channel_[pos] == Gr || channel_[pos] == Gb)
+				g += base_[pos][i];
+		lsc.gains[1][i] = g / 2;
+	}
+	lsc.valid = true;
 }
 
 void LscMesh::prepare(IPAContext &context,
@@ -356,6 +374,25 @@ void LscMesh::prepare(IPAContext &context,
 		sampleMesh(context);
 	}
 
+	/* The mesh of the VFE: the gains of the tables with the tintless ones */
+	static constexpr unsigned int R = 0, B = 3;
+	const auto &tintless = context.activeState.tintless;
+	for (unsigned int pos = 0; pos < 4; pos++) {
+		const unsigned int ch = channel_[pos];
+		const bool tinted = tintless.enabled && (ch == R || ch == B);
+
+		for (unsigned int i = 0; i < CAMSS_LSC_MESH_SIZE_V3_5; i++) {
+			float v = base_[pos][i];
+			if (tinted)
+				v *= tintless.gains[ch == R ? 0 : 1][i];
+			uint16_t q10 = std::clamp(std::lround(v * 1024.0f), 0L, 0x1fffL);
+			if (mesh_[pos][i] != q10) {
+				mesh_[pos][i] = q10;
+				meshQueued_ = false;
+			}
+		}
+	}
+
 	if (meshQueued_ || !params->vfe)
 		return;
 
@@ -368,7 +405,8 @@ void LscMesh::prepare(IPAContext &context,
 	LOG(IPACamssLscMesh, Debug)
 		<< "VFE lens shading: centre " << mesh_[0][CAMSS_LSC_MESH_SIZE_V3_5 / 2]
 		<< ", corner " << mesh_[0][0] << " " << mesh_[1][0]
-		<< " " << mesh_[2][0] << " " << mesh_[3][0] << " (Q10)";
+		<< " " << mesh_[2][0] << " " << mesh_[3][0] << " (Q10), tintless "
+		<< tintless.enabled;
 }
 
 REGISTER_IPA_ALGORITHM(LscMesh, "LscMesh")

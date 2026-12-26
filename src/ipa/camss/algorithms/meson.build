@@ -15,4 +15,5 @@ camss_ipa_algorithms = files([
     'wnr.cpp',
     'ccm.cpp',
     'lsc_mesh.cpp',
+    'tintless.cpp',
 ])
