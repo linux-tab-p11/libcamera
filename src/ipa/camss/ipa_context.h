@@ -46,6 +46,11 @@ struct IPAActiveState {
 		float saturation;
 		bool updateGlut;
 	} adjust;
+
+	struct {
+		/* Period of the flicker of the lights, zero for none */
+		utils::Duration period;
+	} flicker;
 };
 
 struct IPAFrameContext : public FrameContext {

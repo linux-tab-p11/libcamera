@@ -36,6 +36,8 @@ public:
 		     ControlList &metadata) override;
 
 private:
+	void avoidFlicker(IPAContext &context, const IPAFrameContext &frameContext);
+
 	AgcAlgorithm agc_;
 };
 
