@@ -7,6 +7,7 @@ camss_ipa_algorithms = files([
     'blc.cpp',
     'bpcabf.cpp',
     'asf.cpp',
+    'csmce.cpp',
     'gtm.cpp',
     'ltm.cpp',
     'wnr.cpp',
