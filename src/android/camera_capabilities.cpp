@@ -1504,7 +1504,12 @@ int CameraCapabilities::initializeStaticMetadata()
 	 * as the camera service expects the camera maximum frame duration to be
 	 * smaller than 10^9 / minFps.
 	 */
-	int32_t minFps = std::ceil(1e9 / maxFrameDuration_);
+	/*
+	 * The AGC stretches the frames up to the longest duration of the
+	 * range: down to 15 FPS, as a preview slower than that is unusable.
+	 * The longest frame of the sensor stays for the manual exposure.
+	 */
+	int32_t minFps = std::max(15, static_cast<int32_t>(std::ceil(1e9 / maxFrameDuration_)));
 	/* The ranges of the request templates stay at the usual 30 FPS */
 	const int32_t templateFps = std::min(maxYUVFps, 30);
 	std::vector<int32_t> availableAeFpsTarget = {
