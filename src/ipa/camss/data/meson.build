@@ -6,5 +6,5 @@ conf_files = files([
 
 # The install_dir must match the name from the IPAModuleInfo
 install_data(conf_files,
-             install_dir : ipa_data_dir / 'softisp',
+             install_dir : ipa_data_dir / 'camss',
              install_tag : 'runtime')
