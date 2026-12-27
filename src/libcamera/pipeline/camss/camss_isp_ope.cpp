@@ -56,7 +56,7 @@ static const std::map<PixelFormat, uint32_t> inputFormatToMediaBus = {
 
 static const std::map<PixelFormat, uint32_t> outputFormatToMediaBus = {
 	{ formats::NV12, MEDIA_BUS_FMT_YUYV8_1_5X8 },
-	{ formats::NV21, MEDIA_BUS_FMT_YVYU8_1_5X8 },
+	{ formats::NV21, MEDIA_BUS_FMT_YUYV8_1_5X8 },
 	{ formats::NV16, MEDIA_BUS_FMT_YUYV8_2X8 },
 	{ formats::NV61, MEDIA_BUS_FMT_YUYV8_2X8 },
 	{ formats::NV24, MEDIA_BUS_FMT_YUV8_1X24 },
